@@ -1595,15 +1595,16 @@ void MainWindow::renameSelected(const QString& newName)
         return;
     }
     auto* instances = APPLICATION->instances();
-    const auto oldName = m_selectedInstance->name();
+    auto* const renamed = m_selectedInstance;
+    const auto oldName = renamed->name();
     const bool ok = instances->setData(instances->index(instances->getInstIndex(m_selectedInstance)), newName, Qt::EditRole);
     if (!ok) {
         m_nameLabel->setText(m_selectedInstance->name());
         return;
     }
 
-    if (m_selectedInstance)
-        handleInstanceRename(oldName, m_selectedInstance->name());
+    if (m_selectedInstance == renamed)
+        handleInstanceRename(oldName, renamed->name());
     if (m_selectedInstance)
         m_nameLabel->setText(m_selectedInstance->name());
 }

@@ -32,3 +32,7 @@ jobs:
         run: cmake --build --preset default --config Release
       - name: Test
         run: ctest --preset default --build-config Release --no-tests=error
+      - name: Stage Windows binaries
+        run: cmake --install build --config Release
+      - name: Verify portable ZIP
+        run: ./packaging/windows/build-release.ps1 -SkipBuild -PortableOnly

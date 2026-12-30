@@ -1,6 +1,7 @@
 param(
     [string]$Version = "12.0.0",
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$PortableOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -34,7 +35,25 @@ try {
     if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
 
     Write-Host "Creating portable ZIP..." -ForegroundColor Cyan
-    Compress-Archive -Path (Join-Path $InstallDir "*") -DestinationPath $ZipPath -CompressionLevel Optimal
+    # The portable component is excluded from a normal install. Add the
+    # marker to the archive only, leaving the installer payload untouched.
+    $Marker = Join-Path $RepoRoot "program_info\portable.txt"
+    $Bundle = @((Join-Path $InstallDir "*"))
+    if (-not (Test-Path (Join-Path $InstallDir "portable.txt"))) {
+        $Bundle += $Marker
+    }
+    Compress-Archive -Path $Bundle -DestinationPath $ZipPath -CompressionLevel Optimal
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $Archive = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        if ($Archive.Entries.FullName -notcontains "portable.txt" -or $Archive.Entries.FullName -notcontains "prismlauncher.exe") {
+            throw "Missing portable marker or launcher at the root of the ZIP."
+        }
+    } finally {
+        $Archive.Dispose()
+    }
+    if ($PortableOnly) { return }
 
     $Candidates = @(
         @(

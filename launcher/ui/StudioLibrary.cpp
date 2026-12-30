@@ -398,11 +398,18 @@ void MainWindow::setupStudio()
         if (!index.isValid())
             return;
         shelf->setCurrentIndex(index);
+        setSelectedInstanceById(index.data(InstanceList::InstanceIDRole).toString());
         if (instanceAt(index) == m_selectedInstance)
             options->popup(shelf->viewport()->mapToGlobal(pos));
     });
     connect(shelf, &QListView::activated, this, &MainWindow::instanceActivated);
-    connect(shelf->selectionModel(), &QItemSelectionModel::currentChanged, this, [this](const QModelIndex& index) {
+    // Qt also changes the current row during sorting and filtering. Only
+    // forward deliberate navigation to the launcher's selection controller.
+    connect(shelf->selectionModel(), &QItemSelectionModel::currentChanged, this, [this, shelf](const QModelIndex& index) {
+        if (studioActive && shelf->hasFocus() && index.isValid())
+            setSelectedInstanceById(index.data(InstanceList::InstanceIDRole).toString());
+    });
+    connect(shelf, &QListView::pressed, this, [this](const QModelIndex& index) {
         if (studioActive && index.isValid())
             setSelectedInstanceById(index.data(InstanceList::InstanceIDRole).toString());
     });
