@@ -11,27 +11,32 @@
 #include "ui/instanceview/InstanceView.h"
 #include "ui/instanceview/InstanceProxyModel.h"
 
-#include <QComboBox>
+#include "BuildConfig.h"
+#include "meta/Index.h"
+#include "meta/VersionList.h"
+#include "minecraft/VanillaInstanceCreationTask.h"
+#include "minecraft/auth/AccountList.h"
+#include <QCursor>
+#include <QDir>
+#include <QToolBar>
+#include <QMenuBar>
+#include <QQmlError>
 #include <QDragEnterEvent>
-#include <QLabel>
-#include <QLineEdit>
-#include <QListView>
-#include <QMenu>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLocale>
-#include <QMap>
-#include <QStyle>
+#include <QMenu>
 #include <QMimeData>
-#include <QPainter>
-#include <QPainterPath>
-#include <QTextDocument>
-#include <QShortcut>
-#include <QSignalBlocker>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QQmlEngine>
+#include <QQuickImageProvider>
+#include <QQuickItem>
+#include <QQuickWidget>
+#include <QScopedValueRollback>
 #include <QStatusBar>
-#include <QStyledItemDelegate>
-#include <QToolButton>
-#include <QVBoxLayout>
-#include <cmath>
-
+#include <QUrlQuery>
 namespace {
 // Read cached components only. Painting a row must never reload a pack.
 MinecraftInstance* instanceAt(const QModelIndex& index)
@@ -55,455 +60,107 @@ QString runtimeLabel(MinecraftInstance* instance)
     return version;
 }
 
-bool pinned(MinecraftInstance* instance)
-{
-    return instance->settings()->get("StudioPinned").toBool();
-}
-
-class LibraryModel final : public QSortFilterProxyModel {
+class GroveView final : public QQuickWidget {
    public:
-    using QSortFilterProxyModel::QSortFilterProxyModel;
-    QString search;
-    int section = 0;
-    int order = 0;
+    using QQuickWidget::QQuickWidget;
+    Task::Ptr loading;
+    int request = 0;
+    bool busy = false;
 
-    bool filterAcceptsRow(int row, const QModelIndex& parent) const override
+    void dragEnterEvent(QDragEnterEvent* e) override
     {
-        const auto index = sourceModel()->index(row, 0, parent);
-        auto* item = instanceAt(index);
-        if (!item || (section == 1 && !pinned(item)) || (section == 2 && !item->isRunning()))
-            return false;
-        return search.isEmpty() || item->name().contains(search, Qt::CaseInsensitive) ||
-               index.data(InstanceList::GroupRole).toString().contains(search, Qt::CaseInsensitive) ||
-               runtimeLabel(item).contains(search, Qt::CaseInsensitive);
+        if (e->mimeData()->hasUrls())
+            e->acceptProposedAction();
     }
-
-    bool lessThan(const QModelIndex& left, const QModelIndex& right) const override
+    void dragMoveEvent(QDragMoveEvent* e) override
     {
-        auto* a = instanceAt(left);
-        auto* b = instanceAt(right);
-        if (!a || !b)
-            return left.row() < right.row();
-        if (pinned(a) != pinned(b))
-            return pinned(a);
-        if (order == 0 && a->lastLaunch() != b->lastLaunch())
-            return a->lastLaunch() > b->lastLaunch();
-        if (order == 2 && a->totalTimePlayed() != b->totalTimePlayed())
-            return a->totalTimePlayed() > b->totalTimePlayed();
-        return QString::localeAwareCompare(a->name(), b->name()) < 0;
+        if (e->mimeData()->hasUrls())
+            e->acceptProposedAction();
     }
-};
-
-// A stepped landscape rendered at the window's device scale.
-class Panorama final : public QWidget {
-   public:
-    using QWidget::QWidget;
-
-    void paintEvent(QPaintEvent*) override
+    void dropEvent(QDropEvent* e) override
     {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        QPainterPath path;
-        path.addRoundedRect(rect(), 14, 14);
-        p.setClipPath(path);
-        const int w = width(), h = height();
-        QLinearGradient sky(0, 0, 0, h);
-        sky.setColorAt(0, QColor("#244863"));
-        sky.setColorAt(1, QColor("#ffaf71"));
-        p.fillRect(rect(), sky);
-        p.fillRect(w * 7 / 10, h / 5, 32, 32, QColor("#ffe3a8"));
-        const QColor layers[] = { QColor("#86647a"), QColor("#434360"), QColor("#20384b") };
-        for (int n = 0; n < 3; ++n) {
-            for (int x = 0; x < w; x += 8) {
-                double wave = std::sin(x * .021 + n * 2) + .42 * std::cos(x * .058 + n);
-                int y = 6 * int(h * (.47 + n * .16 + wave * .105) / 6);
-                p.fillRect(x, y, 8, h - y, layers[n]);
-                if (n == 2 && (x / 8) % 5 == 0) {
-                    int top = y - 18 - (x % 3) * 5;
-                    p.fillRect(x, top, 5, y - top, layers[n]);
-                    p.fillRect(x - 5, top + 6, 15, 7, layers[n]);
-                    p.fillRect(x - 10, top + 13, 25, 7, layers[n]);
-                }
-            }
+        if (e->mimeData()->hasUrls()) {
+            e->acceptProposedAction();
+            auto* window = static_cast<MainWindow*>(this->window());
+            QTimer::singleShot(0, window, [window, urls = e->mimeData()->urls()] { window->processURLs(urls); });
         }
-        QLinearGradient shade(0, 0, w, 0);
-        shade.setColorAt(0, QColor("#12212f"));
-        shade.setColorAt(.44, QColor("#ed12212f"));
-        shade.setColorAt(.73, QColor("#3012212f"));
-        shade.setColorAt(1, QColor("#b012212f"));
-        p.fillRect(rect(), shade);
     }
 };
 
-class CardDelegate final : public QStyledItemDelegate {
+class GroveIcons final : public QQuickImageProvider {
    public:
-    using QStyledItemDelegate::QStyledItemDelegate;
-    QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override
+    GroveIcons() : QQuickImageProvider(QQuickImageProvider::Pixmap) {}
+    QPixmap requestPixmap(const QString& id, QSize* size, const QSize& requested) override
     {
-        return static_cast<QListView*>(parent())->gridSize();
-    }
-    void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
-    {
-        auto* item = instanceAt(index);
-        if (!item)
-            return;
-        const bool selected = option.state & QStyle::State_Selected;
-        const bool hovered = option.state & QStyle::State_MouseOver;
-        const auto box = option.rect.adjusted(2, 3, -6, -5);
-        painter->save();
-        painter->setRenderHint(QPainter::Antialiasing);
-        painter->setBrush(QColor(selected ? "#1b383c" : hovered ? "#243242" : "#1a2533"));
-        painter->setPen(QPen(QColor(selected ? "#65e0be" : "#2b394a"), selected ? 2 : 1));
-        painter->drawRoundedRect(box, 10, 10);
-        const int side = box.height() > 72 ? 48 : 34;
-        index.data(Qt::DecorationRole).value<QIcon>().paint(painter, box.left() + 14, box.center().y() - side / 2, side, side);
-        int x = box.left() + side + 27;
-        int available = box.right() - x - 12;
-        auto line = [&](int y, const QString& text, const char* color, bool bold) {
-            QFont f = option.font;
-            f.setBold(bold);
-            painter->setFont(f);
-            painter->setPen(QColor(color));
-            painter->drawText(QRect(x, y, available, 22), Qt::AlignVCenter | Qt::AlignLeft,
-                              painter->fontMetrics().elidedText(text, Qt::ElideRight, available));
-        };
-        int mid = box.center().y();
-        line(mid - 22, item->name(), "#f2f6fb", true);
-        QStringList details;
-        if (item->isRunning())
-            details << tr("Running");
-        if (pinned(item))
-            details << tr("Pinned");
-        details << runtimeLabel(item) << index.data(InstanceList::GroupRole).toString();
-        details.removeAll(QString());
-        line(mid, details.join("  ·  "), item->isRunning() ? "#80ecc6" : "#a9bbcd", false);
-        painter->restore();
+        auto pix = APPLICATION->icons()->getIcon(QUrl::fromPercentEncoding(id.toUtf8())).pixmap(requested.isValid() ? requested : QSize(96, 96));
+        if (size)
+            *size = pix.size();
+        return pix;
     }
 };
-
-class Shelf final : public QListView {
-   public:
-    explicit Shelf(MainWindow* window) : QListView(window), owner(window)
-    {
-        setViewMode(QListView::IconMode);
-        setMovement(QListView::Static);
-        setResizeMode(QListView::Adjust);
-        setWrapping(true);
-        setUniformItemSizes(true);
-        setEditTriggers(NoEditTriggers);
-        setVerticalScrollMode(ScrollPerPixel);
-        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        setMouseTracking(true);
-        setAcceptDrops(true);
-        setItemDelegate(new CardDelegate(this));
-    }
-
-    void arrange(bool compact)
-    {
-        rows = compact;
-        int w = qMax(1, viewport()->width());
-        int cols = rows ? 1 : qMax(1, w / 254);
-        QSize cell(w / cols, rows ? 66 : 100);
-        if (gridSize() != cell)
-            setGridSize(cell);
-    }
-
-    void resizeEvent(QResizeEvent* event) override
-    {
-        QListView::resizeEvent(event);
-        arrange(rows);
-    }
-
-    void dragEnterEvent(QDragEnterEvent* event) override
-    {
-        if (event->mimeData()->hasUrls())
-            event->acceptProposedAction();
-    }
-    void dragMoveEvent(QDragMoveEvent* event) override
-    {
-        if (event->mimeData()->hasUrls())
-            event->acceptProposedAction();
-    }
-    void dropEvent(QDropEvent* event) override
-    {
-        if (!event->mimeData()->hasUrls())
-            return;
-        event->acceptProposedAction();
-        QTimer::singleShot(0, owner, [window = owner, urls = event->mimeData()->urls()] { window->processURLs(urls); });
-    }
-
-   private:
-    MainWindow* owner;
-    bool rows = false;
-};
+const QStringList preferences = { "LaunchMaximized", "ShowConsole", "ShowConsoleOnError", "EditInstanceOnDoubleClick", "ShowGameTime" };
 }  // namespace
 
 void MainWindow::setupStudio()
 {
-    studio = new QWidget(ui->centralWidget);
-    studio->setObjectName("studio");
-    ui->horizontalLayout->addWidget(studio);
+    Q_INIT_RESOURCE(grove);
+    auto* quick = new GroveView(ui->centralWidget);
+    quick->setResizeMode(QQuickWidget::SizeRootObjectToView);
+    quick->setClearColor(QColor("#101115"));
+    quick->engine()->addImageProvider("grove", new GroveIcons);
+    quick->setSource(QUrl("qrc:/grove/Home.qml"));
+    if (quick->status() != QQuickWidget::Ready || !quick->rootObject()) {
+        qWarning() << quick->errors();
+        quick->deleteLater();
+        return;
+    }
+    studio = quick;
     studio->hide();
-    studio->setStyleSheet(R"(
-        QWidget#studio, QListView#shelf { background: #101822; border: none; color: #edf4fc; }
-        #studio QLabel { background: transparent; color: #ecf4ff; border: none; }
-        #studio QLabel#title { font-size: 24px; font-weight: bold; }
-        #studio QLabel#sub { color: #b7cadd; }
-        #studio QLabel#brand { color: #91efcf; font-weight: bold; letter-spacing: 1px; }
-        #studio QLineEdit, #studio QComboBox, #studio QToolButton {
-            background: #202d3d; color: #ecf4ff; border: 1px solid #304154;
-            border-radius: 7px; padding: 7px 10px; min-height: 18px;
-        }
-        #studio QToolButton:hover, #studio QToolButton:checked { background: #31465c; }
-        #studio QToolButton:disabled { color: #8293a7; }
-        #studio QToolButton#play { background: #80efbd; color: #0a3026; font-weight: bold; padding: 12px 24px; }
-        #studio QToolButton#play:hover { background: #a4ffd6; }
-        #studio QToolButton#play:disabled { background: #8b9baf; }
-        #studio QToolButton:focus, #studio QLineEdit:focus, #studio QComboBox:focus { border-color: #85eac6; }
-    )");
-    auto* layout = new QVBoxLayout(studio);
-    layout->setContentsMargins(20, 15, 20, 12);
-    layout->setSpacing(12);
-    auto row = [layout] {
-        auto* bar = new QHBoxLayout;
-        bar->setSpacing(8);
-        layout->addLayout(bar);
-        return bar;
-    };
-    auto button = [](QHBoxLayout* bar, const QString& text, QAction* action = nullptr) {
-        auto* b = new QToolButton;
-        b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        if (action)
-            b->setDefaultAction(action);
-        if (!text.isEmpty())
-            b->setText(text);
-        b->setFocusPolicy(Qt::StrongFocus);
-        bar->addWidget(b);
-        return b;
-    };
-    auto* nav = row();
-    auto* menuButton = button(nav, tr("Prism"));
-    menuButton->setToolTip(tr("Launcher menu and Classic view"));
-    auto* menu = new QMenu(this);
-    menu->addActions(ui->menuBar->actions());
-    menu->addSeparator();
-    auto* mode = new QAction(tr("Studio library"), this);
+    studio->setAcceptDrops(true);
+    ui->horizontalLayout->addWidget(studio);
+    connect(quick->rootObject(), SIGNAL(command(QString,QString)), this, SLOT(groveCommand(QString,QString)), Qt::QueuedConnection);
+
+    auto* mode = new QAction(tr("Grove"), this);
+    mode->setObjectName("groveMode");
     mode->setCheckable(true);
     mode->setShortcut(QKeySequence("Ctrl+Shift+L"));
     ui->viewMenu->addAction(mode);
     ui->mainToolBar->addAction(mode);
     addAction(mode);
-    auto* classic = menu->addAction(tr("Switch to Classic"));
-    connect(classic, &QAction::triggered, mode, &QAction::toggle);
-    menuButton->setMenu(menu);
-    menuButton->setIcon(APPLICATION->logo());
-    menuButton->setPopupMode(QToolButton::InstantPopup);
-    auto* search = new QLineEdit;
-    search->setPlaceholderText(tr("Search instances, groups or versions"));
-    search->setClearButtonEnabled(true);
-    search->setMinimumWidth(80);
-    nav->addWidget(search, 1);
-    auto* find = new QShortcut(QKeySequence::Find, studio);
-    connect(find, &QShortcut::activated, search, [search] { search->setFocus(); search->selectAll(); });
-    button(nav, tr("New"), ui->actionAddInstance);
-    button(nav, {}, ui->actionSettings)->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    auto* account = button(nav, {}, ui->actionAccountsButton);
-    account->setMaximumWidth(165);
-    account->setPopupMode(QToolButton::InstantPopup);
-
-    auto* banner = new Panorama;
-    layout->addWidget(banner);
-    auto* hero = new QHBoxLayout(banner);
-    hero->setContentsMargins(22, 22, 24, 22);
-    hero->setSpacing(18);
-    auto* icon = new QLabel;
-    hero->addWidget(icon);
-    auto* info = new QVBoxLayout;
-    hero->addLayout(info, 1);
-    auto* eyebrow = new QLabel;
-    eyebrow->setObjectName("brand");
-    info->addWidget(eyebrow);
-    auto* title = new QLabel;
-    title->setTextFormat(Qt::PlainText);
-    title->setObjectName("title");
-    title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    info->addWidget(title);
-    auto* details = new QLabel;
-    details->setObjectName("sub");
-    details->setTextFormat(Qt::PlainText);
-    details->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    info->addWidget(details);
-    auto* play = button(hero, {}, ui->actionLaunchInstance);
-    play->setObjectName("play");
-    play->setPopupMode(QToolButton::MenuButtonPopup);
-    auto* console = button(hero, tr("Console"));
-    console->setObjectName("play");
-
-    auto* tools = row();
-    auto* sections = new QComboBox;
-    sections->addItems({ tr("All instances"), tr("Pinned"), tr("Running") });
-    tools->addWidget(sections);
-    auto* count = new QLabel;
-    tools->addWidget(count);
-    tools->addStretch();
-    auto* sorting = new QComboBox;
-    sorting->addItems({ tr("Recently played"), tr("Name"), tr("Most played") });
-    tools->addWidget(sorting);
-    auto* compact = button(tools, tr("List"));
-    compact->setCheckable(true);
-
-    auto* model = new LibraryModel(studio);
-    model->setSourceModel(proxymodel);
-    model->sort(0);
-    auto* shelf = new Shelf(this);
-    shelf->setAccessibleName(tr("Instances"));
-    studioList = shelf;
-    shelf->setObjectName("shelf");
-    shelf->arrange(false);
-    shelf->setModel(model);
-    shelf->installEventFilter(this);
-    layout->addWidget(shelf, 1);
-    auto* empty = new QLabel;
-    empty->setAlignment(Qt::AlignCenter);
-    layout->addWidget(empty, 1);
-    auto* actions = new QWidget;
-    layout->addWidget(actions);
-    auto* dock = new QHBoxLayout(actions);
-    dock->setContentsMargins(0, 0, 0, 0);
-    auto* pin = button(dock, tr("Pin"));
-    dock->addStretch();
-    auto open = [this](QToolButton* target, const QString& page) {
-        connect(target, &QToolButton::clicked, this, [this, page] {
-            if (m_selectedInstance && (m_selectedInstance->canEdit() || page == "console"))
-                APPLICATION->showInstanceWindow(m_selectedInstance, page);
-        });
-    };
-    open(console, "console");
-    auto* mods = button(dock, tr("Mods"));
-    auto* worlds = button(dock, tr("Worlds"));
-    open(mods, "mods");
-    open(worlds, "worlds");
-    button(dock, tr("Edit"), ui->actionEditInstance);
-    button(dock, tr("Folder"), ui->actionViewSelectedInstFolder);
-    auto* more = button(dock, tr("More"));
+    auto* commands = new QMenu(this);
+    commands->setObjectName("groveTools");
+    commands->addActions(ui->menuBar->actions());
+    commands->addSeparator();
+    commands->addAction(tr("Switch to Classic"), mode, &QAction::toggle);
     auto* options = new QMenu(this);
-    options->addActions({ ui->actionRenameInstance, ui->actionChangeInstIcon, ui->actionChangeInstGroup,
-                          ui->actionCopyInstance, ui->actionExportInstance, ui->actionCreateInstanceShortcut,
-                          ui->actionKillInstance, ui->actionDeleteInstance });
-    more->setMenu(options);
-    more->setPopupMode(QToolButton::InstantPopup);
-    shelf->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(shelf, &QWidget::customContextMenuRequested, this, [this, shelf, options](const QPoint& pos) {
-        const auto index = shelf->indexAt(pos);
-        if (!index.isValid())
-            return;
-        shelf->setCurrentIndex(index);
-        setSelectedInstanceById(index.data(InstanceList::InstanceIDRole).toString());
-        if (instanceAt(index) == m_selectedInstance)
-            options->popup(shelf->viewport()->mapToGlobal(pos));
-    });
-    connect(shelf, &QListView::activated, this, &MainWindow::instanceActivated);
-    // Qt also changes the current row during sorting and filtering. Only
-    // forward deliberate navigation to the launcher's selection controller.
-    connect(shelf->selectionModel(), &QItemSelectionModel::currentChanged, this, [this, shelf](const QModelIndex& index) {
-        if (studioActive && shelf->hasFocus() && index.isValid())
-            setSelectedInstanceById(index.data(InstanceList::InstanceIDRole).toString());
-    });
-    connect(shelf, &QListView::pressed, this, [this](const QModelIndex& index) {
-        if (studioActive && index.isValid())
-            setSelectedInstanceById(index.data(InstanceList::InstanceIDRole).toString());
-    });
-    connect(search, &QLineEdit::returnPressed, shelf, [shelf] { shelf->setFocus(); });
-    connect(compact, &QToolButton::toggled, shelf, [shelf, compact](bool rows) {
-        compact->setText(rows ? tr("Grid") : tr("List"));
-        shelf->arrange(rows);
-    });
+    options->setObjectName("groveOptions");
+    options->addActions({ ui->actionLaunchInstance, ui->actionEditInstance, ui->actionViewSelectedInstFolder, ui->actionRenameInstance,
+                          ui->actionChangeInstIcon, ui->actionChangeInstGroup, ui->actionCopyInstance, ui->actionExportInstance,
+                          ui->actionCreateInstanceShortcut, ui->actionKillInstance, ui->actionDeleteInstance });
 
-    auto refresh = [=, this] {
-        if (!studioActive)
-            return;
-        auto index = model->mapFromSource(view->currentIndex());
-        if (!model->rowCount() && view->currentIndex().isValid()) {
-            // Never leave a hidden instance targeted by menu actions or shortcuts.
-            view->selectionModel()->clear();
-        }
-        if (!index.isValid() && model->rowCount() > 0) {
-            index = model->index(0, 0);
-            setSelectedInstanceById(index.data(InstanceList::InstanceIDRole).toString());
-        }
-        const QSignalBlocker guard(shelf->selectionModel());
-        if (shelf->currentIndex() != index)
-            shelf->setCurrentIndex(index);
-        auto* item = instanceAt(index);
-        const bool valid = item && item == m_selectedInstance;
-        count->setText(QString::number(model->rowCount()));
-        empty->setVisible(!valid);
-        shelf->setVisible(valid);
-        actions->setVisible(valid);
-        play->setVisible(valid && !item->isRunning());
-        console->setVisible(valid && item->isRunning());
-        icon->setVisible(valid);
-        if (!valid) {
-            bool first = proxymodel->rowCount() == 0;
-            eyebrow->setText(tr("LIBRARY"));
-            title->setText(first ? tr("Create your first instance") : tr("No matching instances"));
-            details->setText(first ? tr("Use New to install Minecraft or import a pack.") : tr("Try a different search or collection."));
-            empty->setText(first ? tr("Your library is empty") : tr("No results"));
-            return;
-        }
-        mods->setEnabled(item->canEdit());
-        worlds->setEnabled(item->canEdit());
-        pin->setText(pinned(item) ? tr("Unpin") : tr("Pin"));
-        icon->setPixmap(APPLICATION->icons()->getIcon(item->iconKey()).pixmap(68, 68));
-        eyebrow->setText(item->isRunning() ? tr("NOW PLAYING") : pinned(item) ? tr("PINNED") : tr("SELECTED INSTANCE"));
-        title->setText(item->name());
-        title->setToolTip(Qt::convertFromPlainText(item->name()));
-        QStringList meta{ runtimeLabel(item) };
-        if (item->settings()->get("ShowGameTime").toBool() && item->lastLaunch() > 0) {
-            meta << QLocale().toString(QDateTime::fromMSecsSinceEpoch(item->lastLaunch()).date(), QLocale::ShortFormat);
-            meta << Time::prettifyDuration(item->totalTimePlayed(), APPLICATION->settings()->get("ShowGameTimeWithoutDays").toBool());
-        }
-        meta.removeAll(QString());
-        details->setText(meta.join("   /   "));
-        details->setToolTip(Qt::convertFromPlainText(details->text()));
-        shelf->viewport()->update();
-    };
-    auto filter = [=] {
-        model->search = search->text().trimmed();
-        model->section = sections->currentIndex();
-        model->order = sorting->currentIndex();
-        model->invalidate();
-        refresh();
-    };
-    connect(search, &QLineEdit::textChanged, this, filter);
-    connect(sections, &QComboBox::currentIndexChanged, this, filter);
-    connect(sorting, &QComboBox::currentIndexChanged, this, filter);
-    connect(pin, &QToolButton::clicked, this, [this, filter] {
-        if (m_selectedInstance) {
-            m_selectedInstance->settings()->set("StudioPinned", !pinned(m_selectedInstance));
-            filter();
-        }
-    });
-    connect(view->selectionModel(), &QItemSelectionModel::currentChanged, this, refresh, Qt::QueuedConnection);
-    connect(model, &QAbstractItemModel::rowsInserted, this, refresh, Qt::QueuedConnection);
-    connect(model, &QAbstractItemModel::rowsRemoved, this, refresh, Qt::QueuedConnection);
-    connect(model, &QAbstractItemModel::modelReset, this, refresh, Qt::QueuedConnection);
-    connect(model, &QAbstractItemModel::dataChanged, this, refresh, Qt::QueuedConnection);
+    auto* timer = new QTimer(quick);
+    timer->setSingleShot(true);
+    connect(timer, &QTimer::timeout, this, &MainWindow::syncGrove);
+    auto refresh = [timer] { timer->start(0); };
+    connect(view->selectionModel(), &QItemSelectionModel::currentChanged, this, refresh);
+    connect(proxymodel, &QAbstractItemModel::rowsInserted, this, refresh);
+    connect(proxymodel, &QAbstractItemModel::rowsRemoved, this, refresh);
+    connect(proxymodel, &QAbstractItemModel::modelReset, this, refresh);
+    connect(proxymodel, &QAbstractItemModel::dataChanged, this, refresh);
     connect(APPLICATION->icons(), &IconList::iconUpdated, this, refresh);
     connect(APPLICATION, &Application::globalSettingsApplied, this, refresh);
-    connect(APPLICATION->instances(), &InstanceList::instanceSelectRequest, this, [=, this](const QString& id) {
+    connect(APPLICATION->accounts(), &AccountList::defaultAccountChanged, this, refresh);
+    connect(APPLICATION->accounts(), &AccountList::listChanged, this, refresh);
+    connect(APPLICATION->instances(), &InstanceList::instanceSelectRequest, quick, [this, quick, refresh](const QString&) {
         if (studioActive) {
-            sections->setCurrentIndex(0);
-            search->clear();
-            setSelectedInstanceById(id);
             refresh();
+            quick->rootObject()->setProperty("route", "library");
         }
     });
-    auto watch = [this, filter](const QModelIndex&, int first, int last) {
-        auto* instances = APPLICATION->instances();
+    auto watch = [this, refresh](const QModelIndex&, int first, int last) {
         for (int i = first; i <= last; ++i) {
-            if (auto* item = instanceAt(instances->index(i, 0)))
-                connect(item, &BaseInstance::runningStatusChanged, this, filter, Qt::QueuedConnection);
+            if (auto* item = instanceAt(APPLICATION->instances()->index(i, 0)))
+                connect(item, &BaseInstance::runningStatusChanged, this, refresh);
         }
     };
     connect(APPLICATION->instances(), &QAbstractItemModel::rowsInserted, this, watch);
@@ -524,11 +181,16 @@ void MainWindow::setupStudio()
             statusBar()->hide();
             view->hide();
             studio->show();
-            filter();
-            shelf->setFocus();
+            setWindowTitle("Grove");
+            setWindowIcon(QIcon(":/grove/Mark.svg"));
+            studio->setMinimumSize(760, 510);
+            syncGrove();
+            studio->setFocus();
         } else {
             studio->hide();
             view->show();
+            setWindowTitle(APPLICATION->applicationDisplayName());
+            setWindowIcon(APPLICATION->logo());
             restoreState(classicState);
             updateMainToolBar();
             statusBar()->setVisible(ui->actionToggleStatusBar->isChecked());
@@ -536,4 +198,152 @@ void MainWindow::setupStudio()
         }
     });
     mode->setChecked(APPLICATION->settings()->get("StudioLibrary").toBool());
+}
+
+void MainWindow::syncGrove()
+{
+    if (!studioActive)
+        return;
+    auto* root = static_cast<GroveView*>(studio)->rootObject();
+    QVariantList items;
+    for (int row = 0; row < proxymodel->rowCount(); ++row) {
+        auto idx = proxymodel->index(row, 0);
+        auto* inst = instanceAt(idx);
+        if (!inst)
+            continue;
+        bool show = inst->settings()->get("ShowGameTime").toBool();
+        auto last = inst->lastLaunch();
+        QString duration = show && inst->totalTimePlayed() > 0
+                               ? Time::prettifyDuration(inst->totalTimePlayed(), APPLICATION->settings()->get("ShowGameTimeWithoutDays").toBool())
+                               : QString();
+        items.append(QVariantMap{ { "key", inst->id() }, { "name", inst->name() }, { "version", runtimeLabel(inst) },
+                                  { "icon", "image://grove/" + QString::fromLatin1(QUrl::toPercentEncoding(inst->iconKey())) },
+                                  { "group", idx.data(InstanceList::GroupRole) }, { "pinned", inst->settings()->get("StudioPinned").toBool() },
+                                  { "running", inst->isRunning() }, { "playable", inst->canLaunch() }, { "editable", inst->canEdit() },
+                                  { "played", duration }, { "last", last }, { "seconds", qint64(inst->totalTimePlayed()) },
+                                  { "date", show && last > 0 ? QLocale().toString(QDateTime::fromMSecsSinceEpoch(last).date(), QLocale::ShortFormat) : QString() } });
+    }
+    auto account = APPLICATION->accounts()->defaultAccount();
+    root->setProperty("accountName", account ? account->displayName() : QString());
+    root->setProperty("items", items);
+    root->setProperty("selectedKey", m_selectedInstance ? m_selectedInstance->id() : QString());
+    QVariantMap prefs;
+    for (const auto& key : preferences)
+        prefs.insert(key, APPLICATION->settings()->get(key).toBool());
+    root->setProperty("prefs", prefs);
+}
+
+void MainWindow::groveCommand(QString verb, QString arg)
+{
+    auto* quick = static_cast<GroveView*>(studio);
+    if (!studioActive || quick->busy)
+        return;
+    QScopedValueRollback<bool> guard(quick->busy, true);
+    auto* root = quick->rootObject();
+    if (verb == "versions") {
+        if (quick->loading)
+            return;
+        auto list = APPLICATION->metadataIndex()->get("net.minecraft");
+        quick->loading = list->getLoadTask();
+        connect(quick->loading.get(), &Task::finished, quick, [list, quick, root] {
+            QVariantList versions;
+            for (const auto& v : list->versions()) {
+                if (v->type() == "release" || v->type() == "snapshot")
+                    versions.append(QVariantMap{ { "name", v->descriptor() }, { "kind", v->type() } });
+            }
+            root->setProperty("versions", versions);
+            root->setProperty("loadingVersions", false);
+            quick->loading.reset();
+        });
+        if (!quick->loading->isRunning())
+            quick->loading->start();
+        return;
+    }
+    if (verb == "create") {
+        auto list = APPLICATION->metadataIndex()->get("net.minecraft");
+        if (!list->hasVersion(arg))
+            return;
+        auto* task = new VanillaCreationTask(list->getVersion(arg));
+        QString name = root->property("customName").toString().trimmed().left(128);
+        task->setName(name.isEmpty() ? arg : name);
+        task->setOriginalName(arg, {});
+        task->setTargetDir(QDir(APPLICATION->settings()->get("InstanceDir").toString()).absolutePath());
+        task->setIcon("default");
+        instanceFromInstanceTask(task);
+    } else if (verb == "search") {
+        const int sequence = ++quick->request;
+        QUrl url(BuildConfig.MODRINTH_PROD_URL + "/search");
+        QUrlQuery query;
+        query.addQueryItem("limit", "24");
+        query.addQueryItem("index", "downloads");
+        query.addQueryItem("facets", R"([["project_type:modpack"]])");
+        query.addQueryItem("query", QString::fromLatin1(QUrl::toPercentEncoding(arg.trimmed().left(90))));
+        url.setQuery(query);
+        QNetworkRequest request(url);
+        request.setTransferTimeout(15000);
+        request.setRawHeader("User-Agent", APPLICATION->getUserAgent().toUtf8());
+        auto* reply = APPLICATION->network()->get(request);
+        connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
+        connect(reply, &QNetworkReply::finished, quick, [reply, sequence, root, quick] {
+            if (sequence != quick->request)
+                return;
+            auto result = QJsonDocument::fromJson(reply->readAll()).object();
+            QVariantList packs;
+            for (const auto& hit : result.value("hits").toArray()) {
+                auto pack = hit.toObject();
+                QUrl image(pack.value("icon_url").toString());
+                if (image.scheme() != "https" || image.host() != "cdn.modrinth.com")
+                    pack.remove("icon_url");
+                packs.append(pack.toVariantMap());
+            }
+            root->setProperty("packs", packs);
+            root->setProperty("searchError", reply->error() != QNetworkReply::NoError || !result.contains("hits"));
+            root->setProperty("searching", false);
+        });
+        return;
+    } else if (verb == "pack") {
+        addInstance("modrinth://modpack/" + arg, { { "pack_id", arg } });
+    } else if (verb == "source") {
+        addInstance({}, { { "groveSource", arg } });
+    } else if (verb == "pref" && preferences.contains(arg)) {
+        APPLICATION->settings()->set(arg, !APPLICATION->settings()->get(arg).toBool());
+    } else if (verb == "settings") {
+        ui->actionSettings->trigger();
+    } else if (verb == "accounts") {
+        ui->actionManageAccounts->trigger();
+    } else if (verb == "profiles") {
+        ui->actionAccountsButton->menu()->popup(QCursor::pos());
+    } else if (verb == "tools") {
+        findChild<QMenu*>("groveTools")->popup(QCursor::pos());
+    } else if (verb == "classic") {
+        findChild<QAction*>("groveMode")->toggle();
+    } else if (verb == "folderRoot") {
+        ui->actionViewInstanceFolder->trigger();
+    } else if (verb == "refresh") {
+        refreshInstances();
+    } else {
+        auto* inst = APPLICATION->instances()->getInstanceById(arg);
+        if (!inst)
+            return;
+        setSelectedInstanceById(arg);
+        if (m_selectedInstance != inst)
+            return;
+        if (verb == "play" && inst->canLaunch())
+            ui->actionLaunchInstance->trigger();
+        else if (verb == "activate")
+            instanceActivated(view->currentIndex());
+        else if (verb == "options")
+            findChild<QMenu*>("groveOptions")->popup(QCursor::pos());
+        else if (verb == "folder")
+            ui->actionViewSelectedInstFolder->trigger();
+        else if (verb == "pin")
+            inst->settings()->set("StudioPinned", !inst->settings()->get("StudioPinned").toBool());
+        else if (verb == "rename")
+            ui->actionRenameInstance->trigger();
+        else if (verb == "icon")
+            ui->actionChangeInstIcon->trigger();
+        else if (verb == "console" || (inst->canEdit() && QStringList{ "mods", "worlds", "version", "resourcepacks", "shaderpacks", "settingsPage", "screenshots" }.contains(verb)))
+            APPLICATION->showInstanceWindow(inst, verb == "settingsPage" ? QString("settings") : verb);
+    }
+    syncGrove();
 }

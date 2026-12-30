@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.25)
+project(GroveSmoke LANGUAGES CXX)
+set(CMAKE_AUTORCC ON)
+find_package(Qt6 6.8 REQUIRED COMPONENTS QuickWidgets)
+add_executable(GroveSmoke main.cpp ../../launcher/ui/grove/grove.qrc)
+target_link_libraries(GroveSmoke PRIVATE Qt6::QuickWidgets)

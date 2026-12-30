@@ -87,6 +87,7 @@ class MainWindow : public QMainWindow {
     QMenu* createPopupMenu() override;
 
    private slots:
+    void groveCommand(QString verb, QString arg);
     void onCatToggled(bool);
 
     void onCatChanged(int);
@@ -242,7 +243,7 @@ class MainWindow : public QMainWindow {
    private:
     Ui::MainWindow* ui;
     QWidget* studio = nullptr;
-    QWidget* studioList = nullptr;
+    void syncGrove();
     bool studioActive = false;
     QByteArray classicState;
     void renameSelected(const QString& newName);

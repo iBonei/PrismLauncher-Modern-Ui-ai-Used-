@@ -26,6 +26,21 @@ jobs:
           artifact-name: Windows-MSVC
           vcvars-arch: amd64
           qt-version: 6.11.2
+      - name: Render Grove screens on Windows
+        env:
+          QT_QUICK_BACKEND: software
+        run: |
+          cmake -S tests/grove -B smoke -G Ninja -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build smoke
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./smoke/GroveSmoke.exe
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Grove-UI-checks
+          path: captures/
+          retention-days: 7
       - name: Configure
         run: cmake --preset default -DLauncher_BUILD_PLATFORM=studio -DENABLE_LTO=OFF
       - name: Compile
@@ -44,9 +59,18 @@ jobs:
           foreach ($file in "prismlauncher.exe", "portable.txt", "Qt6Core.dll", "platforms/qwindows.dll") {
             if (!(Test-Path "Studio/$file")) { throw "Missing $file in the portable app" }
           }
+          Copy-Item ./smoke/GroveSmoke.exe Studio/
+          $env:QT_QUICK_BACKEND = 'software'
+          $env:QML_IMPORT_PATH = ''
+          $env:QML2_IMPORT_PATH = ''
+          $env:QT_PLUGIN_PATH = ''
+          $env:PATH = "$env:windir\System32;$env:windir"
+          ./Studio/GroveSmoke.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item Studio/GroveSmoke.exe
           Copy-Item LICENSE Studio/LICENSE.txt
           @"
-          Prism Modern UI Studio 12.0.0 | Unofficial Windows test build
+          Grove for Prism 12.0.0 | Unofficial Windows test build
           This fork is independent of the Prism Launcher project and is not endorsed by it.
           Extract the whole ZIP into a new folder, then open prismlauncher.exe.
           Keep portable.txt in place to store your data in this folder.
@@ -56,7 +80,7 @@ jobs:
       - name: Save portable Windows app
         uses: actions/upload-artifact@v7
         with:
-          name: Prism-Studio-12.0.0-Windows-x64
+          name: Grove-Windows-x64
           path: Studio/
           if-no-files-found: error
           retention-days: 14

@@ -764,7 +764,7 @@ void MainWindow::defaultAccountChanged()
 
 bool MainWindow::eventFilter(QObject* obj, QEvent* ev)
 {
-    if (obj == view || obj == studioList) {
+    if (obj == view) {
         if (ev->type() == QEvent::KeyPress) {
             secretEventFilter->input(ev);
             QKeyEvent* keyEvent = static_cast<QKeyEvent*>(ev);
@@ -898,6 +898,8 @@ void MainWindow::addInstance(const QString& url, const QMap<QString, QString>& e
     }
 
     NewInstanceDialog newInstDlg(groupName, url, extra_info, this);
+    if (extra_info.contains("groveSource"))
+        newInstDlg.chooseSource(extra_info.value("groveSource"));
     if (!newInstDlg.exec())
         return;
 

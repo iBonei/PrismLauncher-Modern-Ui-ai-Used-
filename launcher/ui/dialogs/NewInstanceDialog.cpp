@@ -220,6 +220,12 @@ NewInstanceDialog::NewInstanceDialog(const QString& initialGroup,
     connect(m_container, &PageContainer::selectedPageChanged, this, &NewInstanceDialog::selectedPageChanged);
 }
 
+void NewInstanceDialog::chooseSource(const QString& id)
+{
+    if (m_container->getPage(id))
+        m_container->selectPage(id);
+}
+
 void NewInstanceDialog::reject()
 {
     APPLICATION->settings()->set("NewInstanceGeometry", QString::fromUtf8(saveGeometry().toBase64()));
