@@ -114,6 +114,19 @@ NewInstanceDialog::NewInstanceDialog(const QString& initialGroup,
     m_container->useSidebarStyle(false);
     m_container->setSizePolicy(QSizePolicy::Policy::Preferred, QSizePolicy::Policy::Expanding);
     m_container->layout()->setContentsMargins(0, 0, 0, 0);
+    const bool studio = APPLICATION->settings()->get("StudioLibrary").toBool();
+    if (studio) {
+        m_container->useSourceTabs();
+        ui->verticalLayout->setContentsMargins(18, 14, 18, 14);
+        ui->verticalLayout->setSpacing(12);
+        ui->iconButton->setIconSize(QSize(56, 56));
+        ui->instNameTextBox->setPlaceholderText(tr("Instance name"));
+        ui->gridLayout_2->addWidget(ui->groupLabel, 0, 3);
+        ui->gridLayout_2->addWidget(ui->groupBox, 0, 4);
+        ui->gridLayout_2->addWidget(ui->instDirBox, 2, 2, 1, 3);
+        ui->gridLayout_2->setColumnStretch(2, 3);
+        ui->gridLayout_2->setColumnStretch(4, 1);
+    }
     ui->verticalLayout->insertWidget(2, m_container);
 
     m_copyTemplateDirCheckbox = new QCheckBox(this);
@@ -162,7 +175,7 @@ NewInstanceDialog::NewInstanceDialog(const QString& initialGroup,
     auto* okButton = m_buttons->button(QDialogButtonBox::Ok);
     okButton->setDefault(true);
     okButton->setAutoDefault(true);
-    okButton->setText(tr("OK"));
+    okButton->setText(studio ? tr("Create instance") : tr("OK"));
     connect(okButton, &QPushButton::clicked, this, &NewInstanceDialog::accept);
 
     auto* cancelButton = m_buttons->button(QDialogButtonBox::Cancel);
@@ -201,7 +214,7 @@ NewInstanceDialog::NewInstanceDialog(const QString& initialGroup,
     } else {
         auto* screen = parent->screen();
         auto geometry = screen->availableSize();
-        resize(width(), qMin(geometry.height() - 50, 710));
+        resize(studio ? qMin(geometry.width() - 50, 1020) : width(), qMin(geometry.height() - 50, studio ? 760 : 710));
     }
 
     connect(m_container, &PageContainer::selectedPageChanged, this, &NewInstanceDialog::selectedPageChanged);

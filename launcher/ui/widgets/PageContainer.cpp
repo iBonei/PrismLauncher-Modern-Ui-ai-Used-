@@ -39,6 +39,9 @@
 #include "BuildConfig.h"
 #include "PageContainer_p.h"
 
+#include <QCompleter>
+#include <QShortcut>
+#include <QTabBar>
 #include <QDialogButtonBox>
 #include <QGridLayout>
 #include <QLabel>
@@ -111,6 +114,37 @@ PageContainer::PageContainer(BasePageProvider* pageProvider, QString defaultId, 
     m_pageStack->setStackingMode(QStackedLayout::StackOne);
     m_pageList->setFocus();
     selectPage(std::move(defaultId));
+    if (APPLICATION->settings()->get("StudioLibrary").toBool() && m_proxyModel->rowCount() > 1) {
+        auto* jump = m_jump = new QLineEdit(this);
+        jump->setPlaceholderText(tr("Jump to page"));
+        jump->setClearButtonEnabled(true);
+        jump->setMaximumWidth(220);
+        auto* completion = new QCompleter(m_proxyModel, jump);
+        completion->setCompletionRole(Qt::DisplayRole);
+        completion->setCaseSensitivity(Qt::CaseInsensitive);
+        completion->setFilterMode(Qt::MatchContains);
+        jump->setCompleter(completion);
+        connect(completion, qOverload<const QString&>(&QCompleter::activated), this, [this, jump](const QString& name) {
+            for (int row = 0; row < m_proxyModel->rowCount(); ++row) {
+                auto index = m_proxyModel->index(row, 0);
+                if (index.data().toString() == name) {
+                    m_pageList->setCurrentIndex(index);
+                    jump->clear();
+                    break;
+                }
+            }
+        });
+        auto* shortcut = new QShortcut(QKeySequence("Ctrl+J"), jump);
+        shortcut->setContext(Qt::WindowShortcut);
+        connect(shortcut, &QShortcut::activated, jump, [jump] { jump->setFocus(); jump->selectAll(); });
+        m_layout->removeWidget(m_pageList);
+        m_layout->addWidget(jump, 0, 0);
+        m_layout->addWidget(m_pageList, 1, 0, 2, 1);
+        m_pageList->setSpacing(3);
+        m_pageList->setFrameShape(QFrame::NoFrame);
+        m_layout->setContentsMargins(10, 8, 10, 8);
+        m_layout->setHorizontalSpacing(14);
+    }
 }
 
 bool PageContainer::selectPage(QString pageId)
@@ -210,6 +244,38 @@ void PageContainer::addButtons(QWidget* buttons)
 void PageContainer::addButtons(QLayout* buttons)
 {
     m_layout->addLayout(buttons, 2, 1, 1, 2);
+}
+
+void PageContainer::hidePageList()
+{
+    m_pageList->hide();
+    if (m_jump)
+        m_jump->hide();
+}
+
+// The creation dialog has a fixed set of sources for its lifetime. Keep
+// the selection model authoritative for deep links and pack search handoff.
+void PageContainer::useSourceTabs()
+{
+    hidePageList();
+    auto* tabs = new QTabBar(this);
+    tabs->setExpanding(false);
+    tabs->setUsesScrollButtons(true);
+    for (int row = 0; row < m_proxyModel->rowCount(); ++row) {
+        const auto index = m_proxyModel->index(row, 0);
+        tabs->addTab(index.data(Qt::DecorationRole).value<QIcon>(), index.data().toString());
+    }
+    tabs->setCurrentIndex(m_pageList->currentIndex().row());
+    connect(tabs, &QTabBar::currentChanged, this, [this](int row) {
+        if (row >= 0)
+            m_pageList->setCurrentIndex(m_proxyModel->index(row, 0));
+    });
+    connect(m_pageList->selectionModel(), &QItemSelectionModel::currentChanged, tabs, [tabs](const QModelIndex& index) {
+        tabs->setCurrentIndex(index.row());
+    });
+    m_header->hide();
+    m_layout->addWidget(tabs, 0, 1);
+    tabs->setFocus();
 }
 
 void PageContainer::useSidebarStyle(bool sidebar)

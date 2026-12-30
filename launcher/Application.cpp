@@ -828,6 +828,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
 
         // Window state and geometry
         m_settings->registerSetting("MainWindowState", "");
+        m_settings->registerSetting("StudioLibrary", true);
         m_settings->registerSetting("MainWindowGeometry", "");
 
         m_settings->registerSetting("ConsoleWindowState", "");
@@ -1703,6 +1704,7 @@ MainWindow* Application::showMainWindow(bool minimized)
         m_mainWindow->restoreState(QByteArray::fromBase64(APPLICATION->settings()->get("MainWindowState").toString().toUtf8()));
         m_mainWindow->restoreGeometry(QByteArray::fromBase64(APPLICATION->settings()->get("MainWindowGeometry").toString().toUtf8()));
 
+        m_mainWindow->setupStudio();
         if (minimized) {
             m_mainWindow->showMinimized();
         } else {

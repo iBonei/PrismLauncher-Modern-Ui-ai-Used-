@@ -74,6 +74,7 @@ class MainWindow : public QMainWindow {
     void closeEvent(QCloseEvent* event) override;
     void changeEvent(QEvent* event) override;
 
+    void setupStudio();
     void checkInstancePathForProblems();
 
     void updatesAllowedChanged(bool allowed);
@@ -240,6 +241,11 @@ class MainWindow : public QMainWindow {
 
    private:
     Ui::MainWindow* ui;
+    QWidget* studio = nullptr;
+    QWidget* studioList = nullptr;
+    bool studioActive = false;
+    QByteArray classicState;
+    void renameSelected(const QString& newName);
     // these are managed by Qt's memory management model!
     InstanceView* view = nullptr;
     InstanceProxyModel* proxymodel = nullptr;

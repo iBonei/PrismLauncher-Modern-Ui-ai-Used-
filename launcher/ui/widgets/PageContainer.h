@@ -63,6 +63,7 @@ class PageContainer : public QWidget, public BasePageContainer {
     void addButtons(QLayout* buttons);
 
     void useSidebarStyle(bool sidebar);
+    void useSourceTabs();
 
     /*
      * Save any unsaved state and prepare to be closed.
@@ -90,7 +91,7 @@ class PageContainer : public QWidget, public BasePageContainer {
 
     void changeEvent(QEvent*) override;
 
-    void hidePageList() { m_pageList->hide(); }
+    void hidePageList();
 
    private:
     void createUI();
@@ -115,5 +116,6 @@ class PageContainer : public QWidget, public BasePageContainer {
     QStackedLayout* m_pageStack;
     QListView* m_pageList;
     QLabel* m_header;
+    QLineEdit* m_jump = nullptr;
     QGridLayout* m_layout;
 };
