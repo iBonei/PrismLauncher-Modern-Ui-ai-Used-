@@ -6,14 +6,13 @@
 #include "minecraft/MinecraftInstance.h"
 #include <QBuffer>
 #include <QDir>
-#include <QImageReader>
+#include "Cover.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QSet>
 #include <functional>
 
@@ -22,23 +21,6 @@ class Artwork : public QObject {
     QDir dir{ QDir(APPLICATION->dataRoot()).filePath("grove/artwork") };
     QSet<QString> requested;
     int revision = 0;
-
-    static bool save(QIODevice* source, const QString& file)
-    {
-        QImageReader reader(source);
-        reader.setAutoTransform(true);
-        auto format = reader.format().toLower();
-        if (format != "jpeg" && format != "png" && format != "webp")
-            return false;
-        auto size = reader.size();
-        if (size.isEmpty() || size.width() > 16384 || size.height() > 16384 || qint64(size.width()) * size.height() > 32000000)
-            return false;
-        if (size.width() > 1920 || size.height() > 1920)
-            reader.setScaledSize(size.scaled(1920, 1920, Qt::KeepAspectRatio));
-        auto image = reader.read();
-        QSaveFile output(file);
-        return !image.isNull() && output.open(QIODevice::WriteOnly) && image.save(&output, "PNG") && output.commit();
-    }
 
     void fetch(const QUrl& url, bool flame, std::function<void(QByteArray)> done)
     {
@@ -67,7 +49,7 @@ class Artwork : public QObject {
         auto store = [this, path](QByteArray data) {
             QBuffer buffer(&data);
             buffer.open(QIODevice::ReadOnly);
-            if (save(&buffer, path) && changed)
+            if (saveCover(&buffer, path) && changed)
                 changed();
         };
         if (type == "atlauncher") {
@@ -85,33 +67,8 @@ class Artwork : public QObject {
             return;
         fetch(QUrl(api), type == "flame", [this, type, store](const QByteArray& bytes) {
             auto project = QJsonDocument::fromJson(bytes).object();
-            if (type == "flame")
-                project = project.value("data").toObject();
-            if (type == "modrinth" && project.value("project_type").toString() != "modpack")
-                return;
-            if (type == "flame" && project.value("classId").toInt() != 4471)
-                return;
-            auto gallery = project.value(type == "flame" ? "screenshots" : type == "ftb" ? "art" : "gallery").toArray();
-            QString best;
-            for (const auto& entry : gallery) {
-                auto obj = entry.toObject();
-                auto url = obj.value("url").toString();
-                if (url.isEmpty())
-                    continue;
-                if (best.isEmpty())
-                    best = url;
-                if (obj.value("featured").toBool() || obj.value("type").toString().toLower() == "splash") {
-                    best = url;
-                    break;
-                }
-            }
-            if (best.isEmpty())
-                best = type == "flame" ? project.value("logo").toObject().value("url").toString() : project.value("icon_url").toString();
-            QUrl url(best);
-            auto host = url.host();
-            if ((type == "modrinth" && host == "cdn.modrinth.com") ||
-                (type == "flame" && host.endsWith(".forgecdn.net")) ||
-                (type == "ftb" && (host.endsWith(".feed-the-beast.com") || host.endsWith(".creeper.host") || host.endsWith(".ftbcdn.net"))))
+            const auto url = projectCover(type, project);
+            if (!url.isEmpty())
                 fetch(url, false, store);
         });
     }
@@ -129,7 +86,7 @@ class Artwork : public QObject {
     {
         QFile input(source);
         bool ok = source.isEmpty() ? QFile::remove(custom(inst))
-                                   : input.open(QIODevice::ReadOnly) && input.size() <= 32 * 1024 * 1024 && save(&input, custom(inst));
+                                   : input.open(QIODevice::ReadOnly) && input.size() <= 32 * 1024 * 1024 && saveCover(&input, custom(inst));
         if (ok)
             ++revision;
         return ok;

@@ -2,8 +2,11 @@
 
 An unofficial interface for [Prism Launcher 12.0.0](https://github.com/PrismLauncher/PrismLauncher/releases/tag/12.0.0). This experimental fork is independent of the Prism Launcher project. The upstream documentation and download badges below refer to upstream builds.
 
-- Use **Ctrl+F** to search by instance, group, cached Minecraft version or loader. Pin favorites, filter running games and switch between cards and rows.
-- Select a game to launch it, open its console, manage mods and worlds or access the full editor. **Options** and right-click expose instance actions.
+- Use **Ctrl+F** or **Ctrl+K** in Grove to search by instance, group, cached Minecraft version or loader. Pin favorites, filter running games and switch between cards and rows.
+- **Add artwork** saves your chosen PNG, JPEG or WebP in the launcher data directory under `grove/artwork`. Pick **Change artwork** or **Remove custom artwork** in Overview. The original file is never modified. Copy this directory too when migrating portable installations.
+- Grove requests project images by provider and project ID for managed Modrinth, CurseForge, FTB and ATLauncher packs. It caches available images locally. Without a matching image, Grove leaves the cover blank. Custom instances do not trigger artwork searches.
+- Open an instance to manage mods, packs, shaders, memory and console output. **Worlds → Back up** creates a local copy in the same saves folder. Keep a separate off-device backup for important worlds.
+- Select a game to launch it or access the full editor. **Options** and right-click expose instance actions.
 - **New instance** pairs Minecraft versions with compatible loader builds. Open **Pack sources** to browse providers or import a local archive. In advanced settings and the instance editor, **Ctrl+J** searches available pages.
 - **Settings → Classic mode** restores standard toolbars and group management. Use **Ctrl+Shift+L** to switch back.
 - Select your name to switch or manage accounts. **Tools** searches folders, maintenance commands, themes and help.

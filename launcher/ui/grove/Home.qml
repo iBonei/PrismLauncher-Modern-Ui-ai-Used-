@@ -65,7 +65,8 @@ Rectangle {
     property string notice: ""
     onNoticeChanged: dismiss.restart()
     onEditorTabChanged: if (route==="instance") command("editor","")
-    onRouteChanged: command("editor","")
+    property bool editorOpen: route==="instance"
+    onEditorOpenChanged: command("editor","")
     Timer { id:dismiss; interval:3400; onTriggered:app.notice="" }
     Rectangle {
         z:10; anchors.horizontalCenter:parent.horizontalCenter; anchors.bottom:parent.bottom; anchors.bottomMargin:20
@@ -101,9 +102,9 @@ Rectangle {
         route=next
     }
     function manage(card, tab) {
+        command("select",card.key)
         selectedKey=card.key
         editorTab=tab||"overview"
-        command("select",card.key)
         route="instance"
     }
     function play(card) {
@@ -197,10 +198,12 @@ Rectangle {
         property string art: ""
         property string cover: ""
         property bool detailed: false
+        property bool gameTile: false
+        property bool gallery: false
         property color tint: app.accent
         property bool stacked: false
         caption: title
-        height: stacked?134:76
+        height: gallery?188:stacked?134:76
         Rectangle {
             anchors.fill: parent; radius: 14; color: tile.containsMouse?"#252831":"#1a1c22"
             border.color: tile.activeFocus?app.accent:tile.containsMouse?"#464a53":"#2a2c33"
@@ -208,13 +211,13 @@ Rectangle {
         }
         Rectangle {
             visible: !tile.cover
-            x: 16; y: tile.stacked?15:(parent.height-height)/2; width: 40; height: 40
+            x: 16; y: tile.gallery?40:tile.stacked?15:(parent.height-height)/2; width: 40; height: 40
             color: Qt.alpha(tile.tint,0.11); radius: 11
             Glyph { anchors.centerIn: parent; glyph: tile.symbol; ink: tile.tint; width: 21; visible: artImage.status!==Image.Ready }
             Image { id: artImage; anchors.centerIn: parent; width: 35; height: 35; source: tile.art; fillMode: Image.PreserveAspectFit; cache: false }
         }
         Image {
-            x: 10; y: 8; width: tile.stacked?parent.width-20:tile.detailed?116:66; height:tile.stacked?55:60
+            x: 10; y: 8; width: tile.stacked?parent.width-20:tile.detailed?116:66; height:tile.gallery?109:tile.stacked?55:60
             source:tile.cover; asynchronous:true; sourceSize.width:480; clip:true
             fillMode:implicitWidth>implicitHeight*1.3?Image.PreserveAspectCrop:Image.PreserveAspectFit
             horizontalAlignment:Image.AlignLeft
@@ -222,12 +225,12 @@ Rectangle {
             Behavior on opacity { NumberAnimation { duration:140 } }
         }
         Column {
-            x: tile.stacked?16:tile.cover?(tile.detailed?140:88):70; y: tile.stacked?66:(parent.height-height)/2
-            width: parent.width-x-(tile.stacked?12:tile.parent.objectName==="gameRow"?104:38); spacing: 4
+            x: tile.stacked?16:tile.cover?(tile.detailed?140:88):70; y: tile.gallery?126:tile.stacked?66:(parent.height-height)/2
+            width: parent.width-x-(tile.stacked?12:tile.gameTile?104:38); spacing: 4
             Label { text: tile.title; width: parent.width; font.pixelSize: 15; font.weight: Font.DemiBold }
             Label { text: tile.sub; width: parent.width; font.pixelSize: 13; color: app.muted }
         }
-        Glyph { x: parent.width-32; y: tile.stacked?22:(parent.height-height)/2; glyph: "right"; ink: tile.containsMouse?app.accent:"#848892"; width: 16 }
+        Glyph { visible:!tile.gameTile; x: parent.width-32; y: tile.stacked?22:(parent.height-height)/2; glyph: "right"; ink: tile.containsMouse?app.accent:"#848892"; width: 16 }
     }
 
     component Nav: Button {
@@ -366,9 +369,10 @@ Rectangle {
         property bool detailed: false
         clip: true; boundsBehavior: Flickable.StopAtBounds
         cellWidth: width/(tiles?Math.max(2,Math.floor(width/212)):1)
-        cellHeight: tiles?145:84
+        readonly property bool gallery:tiles && app.shown.some(x=>!!x.cover)
+        cellHeight: gallery?200:tiles?145:84
         delegate: Item {
-            id: game; objectName:"gameRow"
+            id: game
             required property var modelData
             width: games.cellWidth; height: games.cellHeight
             Tile {
@@ -376,6 +380,7 @@ Rectangle {
                 title: game.modelData.name
                 cover:game.modelData.cover||""
                 detailed:games.detailed
+                gameTile:true; gallery:games.gallery
                 sub: [game.modelData.running?"Running":"",game.modelData.version,game.modelData.group,game.modelData.date,games.detailed?game.modelData.played:""].filter(Boolean).join("  ·  ")
                 symbol: "box"; art: game.modelData.icon
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -774,6 +779,7 @@ Rectangle {
                 id:filesPage
                 Item {
                     id:files
+                    Connections { target:app; function onEditorTabChanged() { filterText.value="" } }
                     readonly property var filtered:Array.from(app.entries).filter(x=>(x.name+" "+x.info+" "+x.key).toLowerCase().includes(filterText.value.trim().toLowerCase()))
                     Label { width:parent.width-actions.width-12; height:38; text:(detail.card.name||"")+"   ·   "+files.filtered.length; font.pixelSize:18; font.bold:true }
                     Row {

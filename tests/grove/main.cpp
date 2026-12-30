@@ -6,6 +6,8 @@
 #include <QQuickItem>
 #include <QQmlEngine>
 #include <QTimer>
+#include <QBuffer>
+#include "../../launcher/ui/grove/Cover.h"
 
 int main(int argc, char** argv)
 {
@@ -46,8 +48,9 @@ int main(int argc, char** argv)
     render("library", "empty");
     view.resize(1100,720);
     root->setProperty("versions", QVariantList{QVariantMap{{"kind","release"},{"name","1.21.1"}}});
-    root->setProperty("items", QVariantList{QVariantMap{{"key","sample"},{"name","Survival"},{"played","7h"},{"version","1.21.1"},
-        {"running",false},{"playable",true},{"editable",true},{"pinned",true},{"icon","qrc:/grove/Mark.svg"},{"last",1},{"date",""},{"group",""}}});
+    QVariantMap sample{{"key","sample"},{"name","Survival"},{"played","7h"},{"version","1.21.1"},
+        {"running",false},{"playable",true},{"editable",true},{"pinned",true},{"icon","qrc:/grove/Mark.svg"},{"last",1},{"date",""},{"group",""}};
+    root->setProperty("items", QVariantList{sample});
     root->setProperty("selectedKey", "sample");
     root->setProperty("packs", QVariantList{QVariantMap{{"title","Sample pack"},{"description","Example description"}}});
     root->setProperty("profiles", QVariantList{QVariantMap{{"name","Player"},{"key","test"},{"online",true},{"busy",false},{"inUse",false},{"current",true}}});
@@ -68,10 +71,30 @@ int main(int argc, char** argv)
     auto* scene = root->findChild<QQuickItem*>("instanceScene");
     if (!scene || !scene->property("source").toUrl().isEmpty())
         ++failures;
-    auto sample = root->property("items").toList().first().toMap();
     QImage fixture(128, 64, QImage::Format_RGB32);
     fixture.fill(Qt::darkGreen);
-    fixture.save("captures/test-cover.png");
+    QBuffer encoded;
+    encoded.open(QIODevice::ReadWrite);
+    fixture.save(&encoded, "PNG");
+    encoded.seek(0);
+    if (!Grove::saveCover(&encoded, "captures/test-cover.png"))
+        return 4;
+    QBuffer corrupt;
+    corrupt.setData("Not an image");
+    corrupt.open(QIODevice::ReadOnly);
+    if (Grove::saveCover(&corrupt, "captures/test-cover.png"))
+        return 5;
+    const QString expected = "https://cdn.modrinth.com/data/pack/art.png";
+    QJsonObject pack{{"project_type","modpack"},{"gallery",QJsonArray{
+        QJsonObject{{"url","https://cdn.modrinth.com/other.png"}}, QJsonObject{{"url",expected},{"featured",true}}}}};
+    if (Grove::projectCover("modrinth",pack).toString()!=expected)
+        return 6;
+    pack.insert("project_type","mod");
+    if (!Grove::projectCover("modrinth",pack).isEmpty() || !Grove::projectCover("modrinth",{}).isEmpty())
+        return 7;
+    pack = QJsonObject{{"project_type","modpack"},{"icon_url","https://cdn.modrinth.com.example.org/image.png"}};
+    if (!Grove::projectCover("modrinth",pack).isEmpty())
+        return 8;
     auto local = QUrl::fromLocalFile(QDir::current().absoluteFilePath("captures/test-cover.png"));
     local.setQuery("1");
     sample.insert("cover", local.toString());
@@ -89,6 +112,15 @@ int main(int argc, char** argv)
     root->setProperty("editorTab","overview");
     view.resize(800,560);
     render("instance","custom-compact");
+    auto plain = sample;
+    plain.remove("cover");
+    plain.insert("key","plain");
+    plain.insert("name","Vanilla");
+    plain.insert("customArt",false);
+    root->setProperty("items", QVariantList{sample,plain});
+    render("library","mixed");
+    root->setProperty("layoutMode",2);
+    render("library","details");
     for (QString route : {"accounts","tools","create"})
         render(route, route + "-compact");
     return failures ? 3 : 0;

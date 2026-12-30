@@ -27,7 +27,8 @@ class ModIcons final : public QQuickImageProvider {
             pix = QPixmap(1, 1);
             pix.fill(Qt::transparent);
         }
-        *size = pix.size();
+        if (size)
+            *size = pix.size();
         return pix;
     }
 };
@@ -71,6 +72,8 @@ class Editor {
         } else if (page == "worlds") {
             worlds = inst->worldList();
             QObject::connect(worlds.data(), &WorldList::changed, timer.get(), refresh);
+            QObject::connect(worlds.data(), &QAbstractItemModel::modelReset, timer.get(), refresh);
+            QObject::connect(worlds.data(), &QAbstractItemModel::dataChanged, timer.get(), refresh);
             worlds->update();
         } else if (page == "mods" || page == "resourcepacks" || page == "shaderpacks") {
             if (page == "mods") {

@@ -243,7 +243,9 @@ void MainWindow::setupStudio()
     };
     connect(APPLICATION->instances(), &QAbstractItemModel::rowsInserted, this, watch);
     watch({}, 0, APPLICATION->instances()->rowCount() - 1);
+    const auto killShortcut = ui->actionKillInstance->shortcut();
     connect(mode, &QAction::toggled, this, [=, this](bool enabled) {
+        ui->actionKillInstance->setShortcut(enabled ? QKeySequence() : killShortcut);
         ui->instanceToolBar->toggleViewAction()->setVisible(!enabled);
         ui->newsToolBar->toggleViewAction()->setVisible(!enabled);
         ui->actionToggleStatusBar->setVisible(!enabled);
@@ -623,8 +625,6 @@ void MainWindow::groveCommand(QString verb, QString arg)
                 if (task) {
                     connect(task.get(), &Task::succeeded, quick, [notify] { notify(tr("Backup created in saves")); });
                     runModalTask(task.get());
-                    if (editor.worlds)
-                        editor.worlds->update();
                 }
                 break;
             }
