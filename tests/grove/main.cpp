@@ -9,6 +9,7 @@
 
 int main(int argc, char** argv)
 {
+    qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& s) { fprintf(stderr, "%s\n", qPrintable(s)); });
     QApplication app(argc, argv);
     QQuickWidget view;
     int failures = 0;
@@ -21,8 +22,10 @@ int main(int argc, char** argv)
     view.setResizeMode(QQuickWidget::SizeRootObjectToView);
     view.resize(1000, 750);
     view.setSource(QUrl("qrc:/grove/Home.qml"));
-    if (view.status()!=QQuickWidget::Ready || !view.rootObject())
+    if (view.status()!=QQuickWidget::Ready || !view.rootObject()) {
+        for (const auto& error : view.errors()) fprintf(stderr, "%s\n", qPrintable(error.toString()));
         return 1;
+    }
     view.show();
     auto* root = view.rootObject();
     if (root->metaObject()->indexOfSignal("command(QString,QString)") < 0)

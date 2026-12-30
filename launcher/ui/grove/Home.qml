@@ -83,7 +83,7 @@ Rectangle {
         property bool primary: false
         property bool flat: false
         property bool selected: false
-        property bool left: false
+        property bool alignStart: false
         caption: label
         width: label ? inner.width+30 : 38
         height: 38
@@ -96,7 +96,7 @@ Rectangle {
         }
         Row {
             id: inner
-            x: btn.left?14:(parent.width-width)/2
+            x: btn.alignStart?14:(parent.width-width)/2
             anchors.verticalCenter: parent.verticalCenter
             spacing: 9
             Glyph { anchors.verticalCenter: parent.verticalCenter; visible: !!btn.symbol; glyph: btn.symbol; width: 17; ink: textLabel.color }
@@ -157,22 +157,22 @@ Rectangle {
         Glyph { x: parent.width-32; y: tile.stacked?22:(parent.height-height)/2; glyph: "right"; ink: tile.containsMouse?app.accent:"#848892"; width: 16 }
     }
 
+    component Nav: Button {
+        required property string page
+        property string name
+        x: 13; width: rail.width-26; height: 44
+        flat: true; alignStart: !app.narrow
+        label: app.narrow?"":name
+        caption: name
+        selected: app.route===page || (page==="library"&&app.route==="instance")
+        onClicked: page==="tools"?app.command("tools",""):app.go(page)
+    }
     Rectangle {
         id: rail
         width: app.narrow?76:196; height: parent.height; color: "#16171c"
         Rectangle { x: parent.width-1; height: parent.height; width: 1; color: "#25262c" }
         Image { x: app.narrow?20:24; y: 24; width: 36; height: 36; source: "Mark.svg"; sourceSize: Qt.size(96,96) }
         Label { x: 70; y: 22; height: 38; text: "Grove"; font.pixelSize: 24; font.bold: true; font.letterSpacing: -1; visible: !app.narrow }
-        component Nav: Button {
-            required property string page
-            property string name
-            x: 13; width: rail.width-26; height: 44
-            flat: true; left: !app.narrow
-            label: app.narrow?"":name
-            caption: name
-            selected: app.route===page || (page==="library"&&app.route==="instance")
-            onClicked: page==="tools"?app.command("tools",""):app.go(page)
-        }
         Column {
             y: 100; spacing: 5
             Nav { name:"Home"; page:"home"; symbol:"home" }
@@ -375,7 +375,7 @@ Rectangle {
                 model: app.versions.filter(x=>x.kind===(wizard.snapshots?"snapshot":"release")&&x.name.toLowerCase().includes(filter.value.toLowerCase()))
                 delegate: Button {
                     required property var modelData
-                    width:versionsView.width-4; height:44; label:modelData.name; symbol:"box"; flat:true; left:true
+                    width:versionsView.width-4; height:44; label:modelData.name; symbol:"box"; flat:true; alignStart:true
                     selected: app.chosen===label
                     onClicked:app.chosen=label
                 }
