@@ -64,7 +64,31 @@ int main(int argc, char** argv)
     root->setProperty("directories",QStringList{"instances"});
     for (QString route : {"home","library","instance","discover","settings","create","tools","options","accounts","sources","importer"})
         render(route, route);
+    render("instance", "overview");
+    auto* scene = root->findChild<QQuickItem*>("instanceScene");
+    if (!scene || !scene->property("source").toUrl().isEmpty())
+        ++failures;
+    auto sample = root->property("items").toList().first().toMap();
+    QImage fixture(128, 64, QImage::Format_RGB32);
+    fixture.fill(Qt::darkGreen);
+    fixture.save("captures/test-cover.png");
+    auto local = QUrl::fromLocalFile(QDir::current().absoluteFilePath("captures/test-cover.png"));
+    local.setQuery("1");
+    sample.insert("cover", local.toString());
+    sample.insert("customArt", true);
+    root->setProperty("items", QVariantList{sample});
+    render("instance", "custom");
+    if (!scene || scene->property("source").toUrl() != local || scene->property("status").toInt()!=1)
+        ++failures;
+    root->setProperty("entries", QVariantList{QVariantMap{{"name","Sodium"},{"key","sodium.jar"},{"info","0.6.0"},{"enabled",true}},
+        QVariantMap{{"name","Iris"},{"key","iris.jar"},{"info","1.8.0"},{"enabled",false}}});
+    for (QString section : {"mods","resourcepacks","shaderpacks","worlds","memory","console"}) {
+        root->setProperty("editorTab", section);
+        render("instance",section);
+    }
+    root->setProperty("editorTab","overview");
     view.resize(800,560);
+    render("instance","custom-compact");
     for (QString route : {"accounts","tools","create"})
         render(route, route + "-compact");
     return failures ? 3 : 0;

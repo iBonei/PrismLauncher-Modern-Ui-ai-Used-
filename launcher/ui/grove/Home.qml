@@ -57,7 +57,23 @@ Rectangle {
     property string chosen: ""
     property string query: ""
     property string collection: "All"
-    property bool grid: true
+    property int layoutMode: 0
+    property string editorTab: "overview"
+    property var entries: []
+    property var liveLog: null
+    property int ramLimit: 16384
+    property string notice: ""
+    onNoticeChanged: dismiss.restart()
+    onEditorTabChanged: if (route==="instance") command("editor","")
+    onRouteChanged: command("editor","")
+    Timer { id:dismiss; interval:3400; onTriggered:app.notice="" }
+    Rectangle {
+        z:10; anchors.horizontalCenter:parent.horizontalCenter; anchors.bottom:parent.bottom; anchors.bottomMargin:20
+        width:Math.min(parent.width-50,message.implicitWidth+36); height:message.height+26
+        radius:12; color:"#283429"; border.color:"#486044"; opacity:app.notice?1:0
+        Behavior on opacity { NumberAnimation { duration:125 } }
+        Label { id:message; anchors.centerIn:parent; width:parent.width-36; text:app.notice; wrapMode:Text.Wrap; color:app.accent }
+    }
     property int order: 0
     readonly property color accent: "#bbf57d"
     readonly property color muted: "#a3a7b1"
@@ -84,13 +100,19 @@ Rectangle {
         if (next==="library") { query=""; collection="All" }
         route=next
     }
-    function manage(card) {
+    function manage(card, tab) {
+        selectedKey=card.key
+        editorTab=tab||"overview"
         command("select",card.key)
         route="instance"
     }
-    function play(card) { command(card.running?"console":"play",card.key) }
+    function play(card) {
+        if (card.running) manage(card,"console")
+        else { notice="Starting "+card.name+"…"; command("play",card.key) }
+    }
     onItemsChanged: if (!items.length && (route==="instance"||route==="options")) route="library"
     onVersionsChanged: if (!chosen && versions.length) chosen=(versions.find(x=>x.kind==="release")||versions[0]).name
+    Shortcut { sequence: "Ctrl+K"; onActivated: { app.go("library"); Qt.callLater(()=>body.item.focusSearch()) } }
     Shortcut { sequence: "Ctrl+F"; onActivated: { if (app.route!=="discover") app.go("library"); Qt.callLater(()=>body.item.focusSearch()) } }
     Shortcut { sequence: "Escape"; onActivated: app.go(app.route==="instance"?"library":"home") }
 
@@ -121,6 +143,8 @@ Rectangle {
         property bool flat: false
         property bool selected: false
         property bool alignStart: false
+        scale: pressed?0.96:1
+        Behavior on scale { NumberAnimation { duration:90; easing.type:Easing.OutCubic } }
         caption: label
         width: label ? inner.width+30 : 38
         height: 38
@@ -171,6 +195,8 @@ Rectangle {
         property string sub
         property string symbol
         property string art: ""
+        property string cover: ""
+        property bool detailed: false
         property color tint: app.accent
         property bool stacked: false
         caption: title
@@ -181,14 +207,23 @@ Rectangle {
             Behavior on color { ColorAnimation { duration: 120 } }
         }
         Rectangle {
+            visible: !tile.cover
             x: 16; y: tile.stacked?15:(parent.height-height)/2; width: 40; height: 40
             color: Qt.alpha(tile.tint,0.11); radius: 11
             Glyph { anchors.centerIn: parent; glyph: tile.symbol; ink: tile.tint; width: 21; visible: artImage.status!==Image.Ready }
             Image { id: artImage; anchors.centerIn: parent; width: 35; height: 35; source: tile.art; fillMode: Image.PreserveAspectFit; cache: false }
         }
+        Image {
+            x: 10; y: 8; width: tile.stacked?parent.width-20:tile.detailed?116:66; height:tile.stacked?55:60
+            source:tile.cover; asynchronous:true; sourceSize.width:480; clip:true
+            fillMode:implicitWidth>implicitHeight*1.3?Image.PreserveAspectCrop:Image.PreserveAspectFit
+            horizontalAlignment:Image.AlignLeft
+            opacity:status===Image.Ready?1:0
+            Behavior on opacity { NumberAnimation { duration:140 } }
+        }
         Column {
-            x: tile.stacked?16:70; y: tile.stacked?66:(parent.height-height)/2
-            width: parent.width-x-(tile.stacked?12:38); spacing: 4
+            x: tile.stacked?16:tile.cover?(tile.detailed?140:88):70; y: tile.stacked?66:(parent.height-height)/2
+            width: parent.width-x-(tile.stacked?12:tile.parent.objectName==="gameRow"?104:38); spacing: 4
             Label { text: tile.title; width: parent.width; font.pixelSize: 15; font.weight: Font.DemiBold }
             Label { text: tile.sub; width: parent.width; font.pixelSize: 13; color: app.muted }
         }
@@ -263,6 +298,8 @@ Rectangle {
         }
         Loader {
             id: body
+            onLoaded: reveal.restart()
+            NumberAnimation { id:reveal; target:body; property:"opacity"; from:0.4; to:1; duration:160; easing.type:Easing.OutQuad }
             y: 82; height: parent.height-y-16; width: parent.width
             sourceComponent: ({home:homePage,library:libraryPage,create:createPage,tools:toolsPage,options:toolsPage,accounts:accountsPage,sources:sourcesPage,importer:importPage,discover:discoverPage,instance:instancePage,settings:settingsPage})[app.route] || homePage
         }
@@ -270,13 +307,19 @@ Rectangle {
     component Banner: Rectangle {
         id: banner
         property var card
-        color: "#182738"
+        color: "#1a2026"
         radius: 16
         Image {
             id: scene
-            anchors.fill: parent
-            source: "valley.jpg"
-            fillMode: Image.PreserveAspectCrop
+            objectName: "instanceScene"
+            readonly property bool logo: !!banner.card && implicitWidth>0 && implicitWidth<implicitHeight*1.3
+            anchors.right: parent.right; anchors.verticalCenter:parent.verticalCenter
+            width:logo?parent.width*0.38:parent.width; height:logo?parent.height*0.76:parent.height
+            source: banner.card?(banner.card.cover||""):(app.items.length?"":"valley.jpg")
+            asynchronous:true
+            opacity:status===Image.Ready?1:0
+            Behavior on opacity { NumberAnimation { duration:200 } }
+            fillMode: logo?Image.PreserveAspectFit:Image.PreserveAspectCrop
             clip: true
         }
         Rectangle {
@@ -288,11 +331,16 @@ Rectangle {
                 GradientStop { position: 0.78; color: "#00071018" }
             }
         }
+        Button {
+            anchors.right:parent.right; anchors.rightMargin:24; anchors.verticalCenter:parent.verticalCenter
+            visible:!!banner.card && !banner.card.cover
+            symbol:"picture"; label:"Add artwork"; onClicked:app.command("art",banner.card.key)
+        }
         // Mask only the four outside corners without a shader dependency.
         Rectangle { anchors.fill: parent; anchors.margins: -8; radius: 24; color: "transparent"; border.width: 8; border.color: app.color }
         Column {
             x: 30; width: parent.width*0.64; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-            Label { text: banner.card?(banner.card.running?"IN GAME":"CONTINUE PLAYING"):"JAVA EDITION"; color: app.accent; font.pixelSize: 11; font.bold:true; font.letterSpacing: 2 }
+            Label { text: banner.card?(banner.card.running?"IN GAME":app.route==="instance"?"INSTANCE OVERVIEW":banner.card.last?"CONTINUE PLAYING":"READY TO PLAY"):"JAVA EDITION"; color: app.accent; font.pixelSize: 11; font.bold:true; font.letterSpacing: 2 }
             Label { text: banner.card?banner.card.name:"Minecraft"; font.pixelSize: app.narrow?34:42; font.bold:true; width: parent.width; font.letterSpacing: -1.3 }
             Label { text: banner.card?[banner.card.version,banner.card.played?banner.card.played+" played":""].filter(Boolean).join("   /   "):"Choose a version to get started."; width: parent.width; color: "#d6dce5" }
             Item { height: banner.height>235?15:3; width: 1 }
@@ -315,17 +363,20 @@ Rectangle {
     component Games: GridView {
         id: games
         property bool tiles: false
+        property bool detailed: false
         clip: true; boundsBehavior: Flickable.StopAtBounds
         cellWidth: width/(tiles?Math.max(2,Math.floor(width/212)):1)
         cellHeight: tiles?145:84
         delegate: Item {
-            id: game
+            id: game; objectName:"gameRow"
             required property var modelData
             width: games.cellWidth; height: games.cellHeight
             Tile {
                 width: parent.width-(games.tiles?10:0); stacked: games.tiles
                 title: game.modelData.name
-                sub: [game.modelData.running?"Running":"",game.modelData.version,game.modelData.group,game.modelData.date].filter(Boolean).join("  ·  ")
+                cover:game.modelData.cover||""
+                detailed:games.detailed
+                sub: [game.modelData.running?"Running":"",game.modelData.version,game.modelData.group,game.modelData.date,games.detailed?game.modelData.played:""].filter(Boolean).join("  ·  ")
                 symbol: "box"; art: game.modelData.icon
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onClicked: mouse=>{
@@ -388,10 +439,10 @@ Rectangle {
             Row {
                 anchors.right:parent.right; y:56; spacing:6
                 Button { label:["Recent","Name","Playtime"][app.order]; symbol:"down"; onClicked:app.order=(app.order+1)%3 }
-                Button { symbol:app.grid?"list":"library"; caption:"Toggle layout"; onClicked:app.grid=!app.grid }
+                Button { label:["Grid","List","Details"][app.layoutMode]; caption:"Switch layout"; onClicked:app.layoutMode=(app.layoutMode+1)%3 }
                 Button { symbol:"refresh"; caption:"Refresh"; onClicked:app.command("refresh","") }
             }
-            Games { y:110; height:parent.height-y; width:parent.width; model:app.shown; tiles:app.grid }
+            Games { y:110; height:parent.height-y; width:parent.width; model:app.shown; tiles:app.layoutMode===0; detailed:app.layoutMode===2 }
             Column {
                 anchors.centerIn: parent; spacing:15; visible:!app.shown.length
                 Label { text:app.items.length?"No matching instances":"Start your library"; font.pixelSize:22; font.bold:true }
@@ -661,26 +712,153 @@ Rectangle {
     }
     Component {
         id: instancePage
-        Flickable {
-            id: detail; clip:true; contentHeight:controlGrid.y+controlGrid.height+12; boundsBehavior:Flickable.StopAtBounds
-            Banner { id: gameHero; width:parent.width; height:212; card:app.active }
+        Item {
+            id: detail
+            readonly property var card:app.active||({})
+            readonly property bool editable:!!card.editable && !card.running
+            readonly property bool saves:app.editorTab==="worlds"
+            readonly property bool consoleTab:app.editorTab==="console"
+            readonly property bool overview:app.editorTab==="overview"
+            readonly property bool memory:app.editorTab==="memory"
+            function action(verb) { if(card.key) app.command(verb,card.key) }
             Row {
-                y:226; spacing:6
-                Button { symbol:"folder"; label:"Folder"; onClicked:app.command("folder",app.selectedKey) }
-                Button { symbol:"star"; label:app.active&&app.active.pinned?"Unpin":"Pin"; onClicked:app.command("pin",app.selectedKey) }
-                Button { label:"Rename"; onClicked:app.command("rename",app.selectedKey) }
-                Button { label:"Change icon"; onClicked:app.command("icon",app.selectedKey) }
-            }
-            Grid {
-                id:controlGrid; y:280; width:detail.width; columns:2; spacing:10
+                width:parent.width; spacing:4
                 Repeater {
-                    model:[["Mods","Install or update mods","layers","mods"],["Worlds","Manage local saves","world","worlds"],["Versions","Minecraft and mod loaders","box","version"],["Settings","Java, memory and launch","sliders","settingsPage"],["Resource packs","Textures and sounds","picture","resourcepacks"],["Shaders","Lighting and effects","layers","shaderpacks"],["Screenshots","Open gallery","picture","screenshots"],["Console","View game logs","console","console"]]
-                    Tile {
+                    model:[["Overview","overview"],["Mods","mods"],["Packs","resourcepacks"],["Shaders","shaderpacks"],["Worlds","worlds"],["Memory","memory"],["Console","console"]]
+                    Button {
                         required property var modelData
-                        width:(controlGrid.width-10)/2; title:modelData[0]; sub:modelData[1]; symbol:modelData[2]
-                        enabled:app.active && (app.active.editable||modelData[3]==="console")
-                        opacity:enabled?1:0.5
-                        onClicked:app.command(modelData[3],app.selectedKey)
+                        label:modelData[0]; selected:app.editorTab===modelData[1]; flat:true
+                        width:(detail.width-24)/7
+                        onClicked:app.editorTab=modelData[1]
+                    }
+                }
+            }
+            Loader {
+                id:sectionLoader; y:54; width:parent.width; height:parent.height-y
+                sourceComponent:detail.overview?summaryPage:detail.memory?memoryPage:detail.consoleTab?logPage:filesPage
+                onLoaded:fade.restart()
+                NumberAnimation { id:fade; target:sectionLoader; property:"opacity"; from:0.5; to:1; duration:125 }
+            }
+            Component {
+                id:summaryPage
+                Flickable {
+                    id:summary; clip:true; contentHeight:overviewContent.height+10; boundsBehavior:Flickable.StopAtBounds
+                    Column {
+                        id:overviewContent; width:summary.width; spacing:14
+                        Banner { width:parent.width; height:212; card:app.active }
+                        Flow {
+                            width:parent.width; spacing:6
+                            Button { symbol:"folder"; label:"Folder"; onClicked:detail.action("folder") }
+                            Button { symbol:"star"; label:detail.card.pinned?"Unpin":"Pin"; onClicked:detail.action("pin") }
+                            Button { label:"Rename"; enabled:detail.editable; onClicked:detail.action("rename") }
+                            Button { label:"Change icon"; onClicked:detail.action("icon") }
+                            Button { visible:!!detail.card.cover; label:"Change artwork"; symbol:"picture"; onClicked:detail.action("art") }
+                            Button { visible:!!detail.card.customArt; label:"Remove custom artwork"; onClicked:detail.action("resetArt") }
+                        }
+                        Grid {
+                            width:parent.width; columns:2; spacing:10
+                            Repeater {
+                                model:[["Versions",detail.card.version||"Minecraft and mod loaders","box","version"],["Java & launch","Advanced settings","sliders","settingsPage"],["Screenshots","Open gallery","picture","screenshots"],["Memory",(detail.card.memory||4096)+" MiB maximum","layers","memory"]]
+                                Tile {
+                                    required property var modelData
+                                    width:(summary.width-10)/2; title:modelData[0]; sub:modelData[1]; symbol:modelData[2]
+                                    enabled:detail.editable; opacity:enabled?1:0.5
+                                    onClicked:if(modelData[3]==="memory") app.editorTab="memory"; else detail.action(modelData[3])
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Component {
+                id:filesPage
+                Item {
+                    id:files
+                    readonly property var filtered:Array.from(app.entries).filter(x=>(x.name+" "+x.info+" "+x.key).toLowerCase().includes(filterText.value.trim().toLowerCase()))
+                    Label { width:parent.width-actions.width-12; height:38; text:(detail.card.name||"")+"   ·   "+files.filtered.length; font.pixelSize:18; font.bold:true }
+                    Row {
+                        id:actions; anchors.right:parent.right; spacing:6
+                        Button { label:"Updates"; visible:!detail.saves; enabled:detail.editable; onClicked:detail.action("updates") }
+                        Button { label:"Download"; primary:true; visible:!detail.saves; enabled:detail.editable; onClicked:detail.action("download") }
+                        Button { label:"Advanced"; enabled:detail.editable; onClicked:detail.action(app.editorTab) }
+                    }
+                    Field { id:filterText; y:52; width:parent.width; hint:detail.saves?"Search worlds":"Search by name, version or filename" }
+                    ListView {
+                        id:fileList; y:110; width:parent.width; height:parent.height-y; clip:true; spacing:6
+                        model:files.filtered; boundsBehavior:Flickable.StopAtBounds
+                        delegate: Rectangle {
+                            id:entry; required property var modelData
+                            width:fileList.width; height:65; color:"#1a1c22"; radius:10
+                            Glyph { x:19; anchors.verticalCenter:parent.verticalCenter; glyph:detail.saves?"world":"layers"; visible:!entry.modelData.icon; ink:app.accent }
+                            Image { x:12; y:15; width:35; height:35; source:entry.modelData.icon||""; fillMode:Image.PreserveAspectFit; cache:false }
+                            Column {
+                                x:60; width:parent.width-195; anchors.verticalCenter:parent.verticalCenter; spacing:3
+                                Label { text:entry.modelData.name||entry.modelData.key; width:parent.width; font.weight:Font.DemiBold }
+                                Label { text:entry.modelData.info.trim()||entry.modelData.key; width:parent.width; color:app.muted; font.pixelSize:12 }
+                            }
+                            Button {
+                                anchors.right:parent.right; anchors.rightMargin:12; anchors.verticalCenter:parent.verticalCenter
+                                enabled:detail.editable; selected:!detail.saves && !!entry.modelData.enabled
+                                label:detail.saves?"Back up":selected?"Enabled":"Disabled"
+                                onClicked:detail.action((detail.saves?"copy/":"toggle/"+app.editorTab+"/")+entry.modelData.key)
+                            }
+                        }
+                        Label { anchors.centerIn:parent; visible:!fileList.count; color:app.muted; text:filterText.value?"No matches":detail.saves?"No worlds found":"No files found" }
+                    }
+                }
+            }
+            Component {
+                id:memoryPage
+                Rectangle {
+                    id:ram; color:"#191b21"; radius:15
+                    property int floorMiB:Math.max(512,Number(detail.card.minimum||512))
+                    property int limit:Math.max(floorMiB,app.ramLimit)
+                    property int value:Math.min(limit,Math.max(floorMiB,Number(detail.card.memory||4096)))
+                    function adjust(n) { value=Math.max(floorMiB,Math.min(limit,n)) }
+                    Column {
+                        x:26; y:24; width:parent.width-52; spacing:18
+                        Label { width:parent.width; text:(detail.card.name||"")+"   /   Maximum memory"; font.pixelSize:20; font.bold:true }
+                        Label { text:ram.value+" MiB"; font.pixelSize:32; color:app.accent; font.bold:true }
+                        Hit {
+                            id:slider; width:parent.width; height:30; enabled:detail.editable
+                            caption:"Maximum memory, "+ram.value+" MiB"; Accessible.role:Accessible.Slider
+                            function move(px) { ram.adjust(Math.round((ram.floorMiB+(px-9)/(width-18)*(ram.limit-ram.floorMiB))/256)*256) }
+                            onPressed:mouse=>move(mouse.x)
+                            onPositionChanged:mouse=>{if(pressed) move(mouse.x)}
+                            Keys.onLeftPressed:ram.adjust(ram.value-256)
+                            Keys.onRightPressed:ram.adjust(ram.value+256)
+                            Rectangle { y:12; height:6; radius:3; width:parent.width; color:"#363941" }
+                            Rectangle { y:12; height:6; radius:3; width:knob.x+9; color:app.accent }
+                            Rectangle { id:knob; x:(parent.width-18)*(ram.value-ram.floorMiB)/Math.max(1,ram.limit-ram.floorMiB); y:6; width:18; height:18; radius:9; color:slider.activeFocus?"white":app.accent }
+                        }
+                        Label { text:"Current limit   "+(detail.card.memory||4096)+" MiB   ·   "+(detail.card.overrideRam?"Instance override":"Global default"); color:app.muted }
+                        Label { text:"Leave memory available for Windows and other apps."; color:ram.value>app.ramLimit*0.8?"#ffb783":app.muted }
+                        Row {
+                            spacing:8; enabled:detail.editable
+                            Button { label:"Save limit"; primary:true; enabled:app.ramLimit>=ram.floorMiB; onClicked:detail.action("ram/"+ram.value) }
+                            Button { label:"Use global default"; onClicked:{ram.value=Qt.binding(()=>Number(detail.card.memory||4096)); detail.action("defaultRam")} }
+                        }
+                    }
+                }
+            }
+            Component {
+                id:logPage
+                Item {
+                    Label { text:detail.card.name||""; width:parent.width-280; height:38; font.pixelSize:18; font.bold:true }
+                    Row {
+                        anchors.right:parent.right; spacing:8
+                        Button { id:follow; label:"Follow"; selected:true; onClicked:{selected=!selected;if(selected) lines.positionViewAtEnd()} }
+                        Button { label:"Full console"; onClicked:detail.action("console") }
+                    }
+                    ListView {
+                        id:lines; y:52; width:parent.width; height:parent.height-y; clip:true; model:app.liveLog
+                        onCountChanged:if(follow.selected) positionViewAtEnd()
+                        delegate:Text {
+                            required property string display
+                            width:lines.width; text:display; textFormat:Text.PlainText; wrapMode:Text.WrapAnywhere
+                            font.family:"Consolas"; font.pixelSize:13; color:"#ccd3dc"
+                        }
+                        Label { anchors.centerIn:parent; text:"Game output will appear here when you launch."; visible:!lines.count; color:app.muted }
                     }
                 }
             }

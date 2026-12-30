@@ -12,6 +12,10 @@
 #include "ui/instanceview/InstanceProxyModel.h"
 
 #include "BuildConfig.h"
+#include "HardwareInfo.h"
+#include "grove/Artwork.h"
+#include "grove/Editor.h"
+#include "ui/pages/BasePage.h"
 #include "meta/Index.h"
 #include "meta/VersionList.h"
 #include "minecraft/VanillaInstanceCreationTask.h"
@@ -108,6 +112,8 @@ class GroveWindows final : public QObject {
 class GroveView final : public QQuickWidget {
    public:
     using QQuickWidget::QQuickWidget;
+    Grove::Artwork artwork;
+    Grove::Editor editor;
     Task::Ptr loading;
     QMap<QString, Task::Ptr> loaderJobs;
     QList<QPointer<QAction>> tools;
@@ -178,6 +184,8 @@ void MainWindow::setupStudio()
     quick->setResizeMode(QQuickWidget::SizeRootObjectToView);
     quick->setClearColor(QColor("#101115"));
     quick->engine()->addImageProvider("grove", new GroveIcons);
+    quick->editor.icons = new Grove::ModIcons;
+    quick->engine()->addImageProvider("modthumb", quick->editor.icons);
     quick->setSource(QUrl("qrc:/grove/Home.qml"));
     if (quick->status() != QQuickWidget::Ready || !quick->rootObject()) {
         qWarning() << quick->errors();
@@ -209,6 +217,8 @@ void MainWindow::setupStudio()
     timer->setSingleShot(true);
     connect(timer, &QTimer::timeout, this, &MainWindow::syncGrove);
     auto refresh = [timer] { timer->start(0); };
+    quick->artwork.changed = refresh;
+    quick->rootObject()->setProperty("ramLimit", int(HardwareInfo::totalRamMiB() / 256 * 256));
     connect(view->selectionModel(), &QItemSelectionModel::currentChanged, this, refresh);
     connect(proxymodel, &QAbstractItemModel::rowsInserted, this, refresh);
     connect(proxymodel, &QAbstractItemModel::rowsRemoved, this, refresh);
@@ -273,7 +283,8 @@ void MainWindow::syncGrove()
 {
     if (!studioActive)
         return;
-    auto* root = static_cast<GroveView*>(studio)->rootObject();
+    auto* quick = static_cast<GroveView*>(studio);
+    auto* root = quick->rootObject();
     QVariantList items;
     for (int row = 0; row < proxymodel->rowCount(); ++row) {
         auto idx = proxymodel->index(row, 0);
@@ -285,7 +296,11 @@ void MainWindow::syncGrove()
         QString duration = show && inst->totalTimePlayed() > 0
                                ? Time::prettifyDuration(inst->totalTimePlayed(), APPLICATION->settings()->get("ShowGameTimeWithoutDays").toBool())
                                : QString();
-        items.append(QVariantMap{ { "key", inst->id() }, { "name", inst->name() }, { "version", runtimeLabel(inst) },
+        const bool local = QFileInfo::exists(quick->artwork.custom(inst));
+        items.append(QVariantMap{ { "key", inst->id() }, { "cover", quick->artwork.cover(inst, local) },
+                                  { "customArt", local }, { "memory", inst->settings()->get("MaxMemAlloc") },
+                                  { "minimum", inst->settings()->get("MinMemAlloc") },
+                                  { "overrideRam", inst->settings()->get("OverrideMemory").toBool() }, { "name", inst->name() }, { "version", runtimeLabel(inst) },
                                   { "icon", "image://grove/" + QString::fromLatin1(QUrl::toPercentEncoding(inst->iconKey())) },
                                   { "group", idx.data(InstanceList::GroupRole) }, { "pinned", inst->settings()->get("StudioPinned").toBool() },
                                   { "running", inst->isRunning() }, { "playable", inst->canLaunch() }, { "editable", inst->canEdit() },
@@ -304,7 +319,6 @@ void MainWindow::syncGrove()
     root->setProperty("profiles", profiles);
     root->setProperty("supportsMS", bool(APPLICATION->capabilities() & Application::SupportsMSA));
     root->setProperty("supportsCF", bool(APPLICATION->capabilities() & Application::SupportsFlame));
-    auto* quick = static_cast<GroveView*>(studio);
     quick->directories.clear();
     auto dirs = Json::toStringList(APPLICATION->settings()->get("AdditionalInstanceDirs").toString());
     dirs.prepend(APPLICATION->settings()->get("InstanceDir").toString());
@@ -316,6 +330,8 @@ void MainWindow::syncGrove()
     root->setProperty("directories", quick->directories);
     root->setProperty("items", items);
     root->setProperty("selectedKey", m_selectedInstance ? m_selectedInstance->id() : QString());
+    quick->editor.bind(root, root->property("route").toString() == "instance" ? m_selectedInstance : nullptr,
+                       root->property("editorTab").toString());
     QVariantMap prefs;
     for (const auto& key : preferences)
         prefs.insert(key, APPLICATION->settings()->get(key).toBool());
@@ -329,6 +345,10 @@ void MainWindow::groveCommand(QString verb, QString arg)
         return;
     QScopedValueRollback<bool> guard(quick->busy, true);
     auto* root = quick->rootObject();
+    if (verb == "editor") {
+        syncGrove();
+        return;
+    }
     if (verb == "versions") {
         if (quick->loading)
             return;
@@ -550,7 +570,75 @@ void MainWindow::groveCommand(QString verb, QString arg)
         setSelectedInstanceById(arg);
         if (m_selectedInstance != inst)
             return;
-        if (verb == "play" && inst->canLaunch())
+        auto notify = [root](const QString& msg) {
+            root->setProperty("notice", QString());
+            root->setProperty("notice", msg);
+        };
+        auto& editor = quick->editor;
+        const auto tab = root->property("editorTab").toString();
+        const bool editing = root->property("route").toString() == "instance" && inst->canEdit() && !inst->isRunning();
+        if (verb == "art" || verb == "resetArt") {
+            QString path;
+            if (verb == "art") {
+                path = QFileDialog::getOpenFileName(this, tr("Choose instance artwork"), {}, tr("Images (*.jpg *.jpeg *.png *.webp)"));
+                if (path.isEmpty() || APPLICATION->instances()->getInstanceById(arg) != inst)
+                    return;
+            }
+            if (quick->artwork.replace(inst, path))
+                notify(path.isEmpty() ? tr("Custom artwork removed") : tr("Artwork saved"));
+            else
+                notify(tr("Could not change artwork. Use a readable image under 32 MB and 32 megapixels."));
+        } else if (editing && tab == "memory" && (verb == "defaultRam" || verb.startsWith("ram/"))) {
+            auto settings = inst->settings();
+            int value = verb.mid(4).toInt();
+            if (verb == "defaultRam")
+                settings->set("OverrideMemory", false);
+            else if (value >= qMax(512, settings->get("MinMemAlloc").toInt()) && value <= root->property("ramLimit").toInt()) {
+                auto minimum = settings->get("MinMemAlloc");
+                settings->set("OverrideMemory", true);
+                settings->set("MinMemAlloc", minimum);
+                settings->set("MaxMemAlloc", value);
+            } else {
+                notify(tr("Choose a valid memory limit"));
+                return;
+            }
+            notify(tr("Memory settings saved"));
+        } else if (editing && verb.startsWith("toggle/" + tab + "/") && editor.resources) {
+            auto* model = editor.resources.data();
+            auto key = verb.mid(8 + tab.size());
+            for (int i = 0; i < model->size(); ++i) {
+                if (model->at(i).internalId() != key)
+                    continue;
+                if (!model->setResourceEnabled({ model->index(i, 0) }, EnableAction::TOGGLE))
+                    notify(tr("Could not change this file"));
+                editor.populate(root);
+                break;
+            }
+        } else if (editing && verb.startsWith("copy/") && editor.worlds) {
+            const auto& worlds = editor.worlds->allWorlds();
+            for (int i = 0; i < worlds.size(); ++i) {
+                if (worlds.at(i).folderName() != verb.mid(5))
+                    continue;
+                auto task = editor.worlds->createCopyWorldTask(i, worlds.at(i).folderName() + QDateTime::currentDateTime().toString(" - 'Backup' yyyyMMdd-HHmmss"));
+                if (task) {
+                    connect(task.get(), &Task::succeeded, quick, [notify] { notify(tr("Backup created in saves")); });
+                    runModalTask(task.get());
+                    if (editor.worlds)
+                        editor.worlds->update();
+                }
+                break;
+            }
+        } else if (editing && editor.resources && (verb == "download" || verb == "updates")) {
+            auto* window = APPLICATION->showInstanceWindow(inst, tab);
+            auto* page = window ? window->selectedPage() : nullptr;
+            if (page && page->id() == tab) {
+                bool update = verb == "updates";
+                const char* method = tab == "mods" ? (update ? "updateMods" : "downloadMods")
+                                   : tab == "resourcepacks" ? (update ? "updateResourcePacks" : "downloadResourcePacks")
+                                                           : (update ? "updateShaderPacks" : "downloadShaderPack");
+                QMetaObject::invokeMethod(dynamic_cast<QObject*>(page), method, Qt::QueuedConnection);
+            }
+        } else if (verb == "play" && inst->canLaunch())
             ui->actionLaunchInstance->trigger();
         else if (verb == "activate")
             instanceActivated(view->currentIndex());
