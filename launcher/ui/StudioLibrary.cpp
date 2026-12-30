@@ -16,6 +16,23 @@
 #include "meta/VersionList.h"
 #include "minecraft/VanillaInstanceCreationTask.h"
 #include "minecraft/auth/AccountList.h"
+#include "Version.h"
+#include "InstanceImportTask.h"
+#include "Json.h"
+#include "ui/dialogs/skins/SkinManageDialog.h"
+#include "ui/pages/global/AccountListPage.h"
+#include <QFile>
+#include <QFileDialog>
+#include <QEventLoop>
+#include "ui/InstanceWindow.h"
+#include <QPointer>
+#include <QDialog>
+#include <QScrollArea>
+#include <QPushButton>
+#include <QLabel>
+#include <QVBoxLayout>
+#include <QShortcut>
+#include <QCloseEvent>
 #include <QCursor>
 #include <QDir>
 #include <QToolBar>
@@ -60,10 +77,63 @@ QString runtimeLabel(MinecraftInstance* instance)
     return version;
 }
 
+QString panelStyle()
+{
+    static const QString style = [] {
+        QFile file(":/grove/Panel.qss");
+        file.open(QIODevice::ReadOnly);
+        return QString::fromUtf8(file.readAll());
+    }();
+    return style;
+}
+
+class GroveWindows final : public QObject {
+   public:
+    using QObject::QObject;
+    bool active = false;
+    bool eventFilter(QObject* obj, QEvent* event) override
+    {
+        if (active && event->type() == QEvent::Show) {
+            auto* widget = qobject_cast<QWidget*>(obj);
+            if (widget && widget->isWindow() && !widget->property("groveStyled").toBool() &&
+                (qobject_cast<QDialog*>(obj) || qobject_cast<QMenu*>(obj) || qobject_cast<InstanceWindow*>(obj))) {
+                widget->setProperty("groveStyled", true);
+                widget->setStyleSheet(panelStyle() + widget->styleSheet());
+            }
+        }
+        return false;
+    }
+};
+
 class GroveView final : public QQuickWidget {
    public:
     using QQuickWidget::QQuickWidget;
     Task::Ptr loading;
+    QMap<QString, Task::Ptr> loaderJobs;
+    QList<QPointer<QAction>> tools;
+    QList<QPointer<QAction>> options;
+    QString optionKey;
+    QStringList directories;
+
+    QVariantList actionsFor(const QList<QAction*>& entries, QList<QPointer<QAction>>& targets, const QString& section)
+    {
+        QVariantList out;
+        for (auto* action : entries) {
+            if (!action || !action->isVisible() || action->isSeparator() || action->text().isEmpty())
+                continue;
+            QString title = action->text();
+            title.remove('&');
+            if (!action->menu() || action->objectName() == "actionLaunchInstance" || action->objectName() == "actionExportInstance") {
+                out.append(QVariantMap{{"title", title}, {"section", section}, {"index", int(targets.size())},
+                    {"available", action->isEnabled()}, {"checked", action->isChecked()}, {"shortcut", action->shortcut().toString()}});
+                targets.append(action);
+            }
+            if (action->menu())
+                out.append(actionsFor(action->menu()->actions(), targets, title));
+        }
+        return out;
+    }
+
     int request = 0;
     bool busy = false;
 
@@ -120,6 +190,8 @@ void MainWindow::setupStudio()
     ui->horizontalLayout->addWidget(studio);
     connect(quick->rootObject(), SIGNAL(command(QString,QString)), this, SLOT(groveCommand(QString,QString)), Qt::QueuedConnection);
 
+    auto* windows = new GroveWindows(quick);
+    qApp->installEventFilter(windows);
     auto* mode = new QAction(tr("Grove"), this);
     mode->setObjectName("groveMode");
     mode->setCheckable(true);
@@ -127,11 +199,6 @@ void MainWindow::setupStudio()
     ui->viewMenu->addAction(mode);
     ui->mainToolBar->addAction(mode);
     addAction(mode);
-    auto* commands = new QMenu(this);
-    commands->setObjectName("groveTools");
-    commands->addActions(ui->menuBar->actions());
-    commands->addSeparator();
-    commands->addAction(tr("Switch to Classic"), mode, &QAction::toggle);
     auto* options = new QMenu(this);
     options->setObjectName("groveOptions");
     options->addActions({ ui->actionLaunchInstance, ui->actionEditInstance, ui->actionViewSelectedInstFolder, ui->actionRenameInstance,
@@ -151,6 +218,7 @@ void MainWindow::setupStudio()
     connect(APPLICATION, &Application::globalSettingsApplied, this, refresh);
     connect(APPLICATION->accounts(), &AccountList::defaultAccountChanged, this, refresh);
     connect(APPLICATION->accounts(), &AccountList::listChanged, this, refresh);
+    connect(APPLICATION->accounts(), &AccountList::listActivityChanged, this, refresh);
     connect(APPLICATION->instances(), &InstanceList::instanceSelectRequest, quick, [this, quick, refresh](const QString&) {
         if (studioActive) {
             refresh();
@@ -170,6 +238,7 @@ void MainWindow::setupStudio()
         ui->newsToolBar->toggleViewAction()->setVisible(!enabled);
         ui->actionToggleStatusBar->setVisible(!enabled);
         ui->actionLockToolbars->setVisible(!enabled);
+        windows->active = enabled;
         studioActive = enabled;
         APPLICATION->settings()->set("StudioLibrary", enabled);
         if (enabled) {
@@ -225,6 +294,26 @@ void MainWindow::syncGrove()
     }
     auto account = APPLICATION->accounts()->defaultAccount();
     root->setProperty("accountName", account ? account->displayName() : QString());
+    QVariantList profiles;
+    auto* accounts = APPLICATION->accounts();
+    for (int row = 0; row < accounts->count(); ++row) {
+        const auto a = accounts->at(row);
+        profiles.append(QVariantMap{{"name", a->displayName()}, {"key", a->internalId()}, {"current", a == account},
+                                    {"busy", a->isActive()}, {"online", a->accountType() == AccountType::MSA}, {"inUse", a->isInUse()}});
+    }
+    root->setProperty("profiles", profiles);
+    root->setProperty("supportsMS", bool(APPLICATION->capabilities() & Application::SupportsMSA));
+    root->setProperty("supportsCF", bool(APPLICATION->capabilities() & Application::SupportsFlame));
+    auto* quick = static_cast<GroveView*>(studio);
+    quick->directories.clear();
+    auto dirs = Json::toStringList(APPLICATION->settings()->get("AdditionalInstanceDirs").toString());
+    dirs.prepend(APPLICATION->settings()->get("InstanceDir").toString());
+    for (const auto& dir : dirs) {
+        QString path = QDir(dir).canonicalPath();
+        if (!path.isEmpty() && !quick->directories.contains(path))
+            quick->directories.append(path);
+    }
+    root->setProperty("directories", quick->directories);
     root->setProperty("items", items);
     root->setProperty("selectedKey", m_selectedInstance ? m_selectedInstance->id() : QString());
     QVariantMap prefs;
@@ -248,8 +337,7 @@ void MainWindow::groveCommand(QString verb, QString arg)
         connect(quick->loading.get(), &Task::finished, quick, [list, quick, root] {
             QVariantList versions;
             for (const auto& v : list->versions()) {
-                if (v->type() == "release" || v->type() == "snapshot")
-                    versions.append(QVariantMap{ { "name", v->descriptor() }, { "kind", v->type() } });
+                versions.append(QVariantMap{ { "name", v->descriptor() }, { "kind", v->type() } });
             }
             root->setProperty("versions", versions);
             root->setProperty("loadingVersions", false);
@@ -259,14 +347,108 @@ void MainWindow::groveCommand(QString verb, QString arg)
             quick->loading->start();
         return;
     }
+    const QMap<QString, QString> loaders{{"Fabric","net.fabricmc.fabric-loader"},{"Forge","net.minecraftforge"},
+        {"NeoForge","net.neoforged"},{"Quilt","org.quiltmc.quilt-loader"},{"LiteLoader","com.mumfrey.liteloader"}};
+    const auto loader = root->property("loaderName").toString();
+    const QString uid = loaders.value(loader);
+    auto compatible = [](const QString& uid, const QString& mc, const QModelIndex& index) {
+        const QString parent = index.data(BaseVersionList::ParentVersionRole).toString();
+        if (uid == "net.fabricmc.fabric-loader" || uid == "org.quiltmc.quilt-loader")
+            return Version(mc) >= Version("1.14") && parent.isEmpty();
+        return !mc.isEmpty() && parent == mc;
+    };
+    if (verb == "loaders") {
+        if (uid.isEmpty() || quick->loaderJobs.contains(uid))
+            return;
+        auto list = APPLICATION->metadataIndex()->get(uid);
+        auto publish = [root, list, loader, uid, compatible] {
+            if (root->property("loaderName").toString() != loader)
+                return;
+            QString mc = root->property("chosen").toString();
+            QStringList builds;
+            for (int i = 0; i < list->count(); ++i) {
+                if (compatible(uid, mc, list->index(i, 0)))
+                    builds << list->at(i)->descriptor();
+            }
+            root->setProperty("builds", builds);
+            root->setProperty("buildName", builds.isEmpty() ? QString() : builds.first());
+            root->setProperty("loadingBuilds", false);
+        };
+        if (list->isLoaded() && arg != "retry") {
+            publish();
+            return;
+        }
+        auto job = list->getLoadTask(arg == "retry");
+        quick->loaderJobs.insert(uid, job);
+        connect(job.get(), &Task::finished, quick, [quick, uid, publish] {
+            publish();
+            quick->loaderJobs.remove(uid);
+        });
+        if (!job->isRunning())
+            job->start();
+        return;
+    }
     if (verb == "create") {
         auto list = APPLICATION->metadataIndex()->get("net.minecraft");
-        if (!list->hasVersion(arg))
+        if (!list->hasVersion(arg) || arg != root->property("chosen").toString())
             return;
-        auto* task = new VanillaCreationTask(list->getVersion(arg));
+        QString dir = root->property("destination").toString();
+        if (dir.isEmpty())
+            dir = QDir(APPLICATION->settings()->get("InstanceDir").toString()).absolutePath();
+        if (!quick->directories.contains(dir) || !QDir(dir).exists()) {
+            root->setProperty("creationError", tr("Choose an available instance directory."));
+            return;
+        }
+        VanillaCreationTask* task = nullptr;
+        if (loader == "Vanilla") {
+            task = new VanillaCreationTask(list->getVersion(arg));
+        } else if (!uid.isEmpty()) {
+            auto builds = APPLICATION->metadataIndex()->get(uid);
+            QString build = root->property("buildName").toString();
+            for (int i = 0; i < builds->count(); ++i) {
+                if (builds->at(i)->descriptor() == build && compatible(uid, arg, builds->index(i, 0))) {
+                    task = new VanillaCreationTask(list->getVersion(arg), uid, builds->at(i));
+                    break;
+                }
+            }
+        }
+        if (!task) {
+            root->setProperty("creationError", tr("Choose a compatible loader build."));
+            return;
+        }
         QString name = root->property("customName").toString().trimmed().left(128);
-        task->setName(name.isEmpty() ? arg : name);
-        task->setOriginalName(arg, {});
+        const QString suggested = loader == "Vanilla" ? arg : arg + " " + loader;
+        task->setName(name.isEmpty() ? suggested : name);
+        task->setOriginalName(suggested, {});
+        task->setGroup(root->property("groupName").toString().trimmed());
+        task->setTargetDir(dir);
+        task->setCopyTemplateDir(root->property("useTemplate").toBool());
+        task->setIcon("default");
+        instanceFromInstanceTask(task);
+    } else if (verb == "browse") {
+        auto file = QFileDialog::getOpenFileName(this, tr("Choose modpack"), {}, tr("Modpacks (*.zip *.mrpack)"));
+        if (!file.isEmpty())
+            root->setProperty("importPath", file);
+    } else if (verb == "import") {
+        auto url = QUrl::fromUserInput(arg.trimmed());
+        if (url.scheme() == "curseforge" || url.scheme() == "modrinth") {
+            processURLs({url});
+            return;
+        }
+        auto file = QFileInfo(url.fileName());
+        const auto suffix = file.suffix().toLower();
+        if (!url.isValid() || (url.isLocalFile() ? (!QFileInfo(url.toLocalFile()).isFile() || (suffix != "zip" && suffix != "mrpack"))
+                                            : (url.scheme() != "https" && url.scheme() != "http"))) {
+            root->setProperty("importError", tr("Choose a ZIP or MRPACK file, or enter a download URL."));
+            return;
+        }
+        if (arg.endsWith("?client=y"))
+            url = QUrl::fromUserInput(arg.chopped(9) + "/file");
+        auto* task = new InstanceImportTask(url, false, this);
+        auto name = root->property("importName").toString().trimmed().left(128);
+        QString base = file.completeBaseName().isEmpty() ? tr("Imported pack") : file.completeBaseName();
+        task->setName(name.isEmpty() ? base : name);
+        task->setOriginalName(base, {});
         task->setTargetDir(QDir(APPLICATION->settings()->get("InstanceDir").toString()).absolutePath());
         task->setIcon("default");
         instanceFromInstanceTask(task);
@@ -309,12 +491,52 @@ void MainWindow::groveCommand(QString verb, QString arg)
         APPLICATION->settings()->set(arg, !APPLICATION->settings()->get(arg).toBool());
     } else if (verb == "settings") {
         ui->actionSettings->trigger();
-    } else if (verb == "accounts") {
-        ui->actionManageAccounts->trigger();
-    } else if (verb == "profiles") {
-        ui->actionAccountsButton->menu()->popup(QCursor::pos());
+    } else if (verb == "signIn" || verb == "offline") {
+        AccountListPage controller(this);
+        if (verb == "offline")
+            controller.on_actionAddOffline_triggered();
+        else if (APPLICATION->capabilities() & Application::SupportsMSA)
+            controller.on_actionAddMicrosoft_triggered();
+    } else if (verb == "noDefault") {
+        APPLICATION->accounts()->setDefaultAccount(nullptr);
+    } else if (verb.startsWith("account.")) {
+        auto* accounts = APPLICATION->accounts();
+        for (int i = 0; i < accounts->count(); ++i) {
+            auto a = accounts->at(i);
+            if (a->internalId() != arg)
+                continue;
+            if (verb == "account.up" && i > 0)
+                accounts->moveAccount(accounts->index(i, 0), -1);
+            else if (verb == "account.down" && i + 1 < accounts->count())
+                accounts->moveAccount(accounts->index(i, 0), 1);
+            else if (!a->isActive()) {
+                if (verb == "account.use")
+                    accounts->setDefaultAccount(a);
+                else if (verb == "account.refresh" && a->accountType() == AccountType::MSA)
+                    accounts->requestRefresh(a->internalId());
+                else if (verb == "account.skins" && a->accountType() == AccountType::MSA) {
+                    SkinManageDialog dialog(this, a);
+                    runGrovePanel(dialog, tr("Skins"));
+                } else if (verb == "account.remove" && !a->isInUse())
+                    accounts->removeAccount(accounts->index(i, 0));
+            }
+            break;
+        }
     } else if (verb == "tools") {
-        findChild<QMenu*>("groveTools")->popup(QCursor::pos());
+        quick->tools.clear();
+        QVariantList tools;
+        for (auto* menu : {ui->foldersMenu, ui->editMenu, ui->helpMenu, ui->viewMenu})
+            tools.append(quick->actionsFor(menu->actions(), quick->tools, QString(menu->title()).remove('&')));
+        root->setProperty("toolsList", tools);
+    } else if (verb == "tool" || verb == "option") {
+        bool ok = false;
+        int i = arg.toInt(&ok);
+        const auto& actions = verb == "tool" ? quick->tools : quick->options;
+        if (!ok || i < 0 || i >= actions.size() || !actions.at(i) || !actions.at(i)->isEnabled())
+            return;
+        if (verb == "option" && (!m_selectedInstance || quick->optionKey != m_selectedInstance->id()))
+            return;
+        actions.at(i)->trigger();
     } else if (verb == "classic") {
         findChild<QAction*>("groveMode")->toggle();
     } else if (verb == "folderRoot") {
@@ -332,8 +554,12 @@ void MainWindow::groveCommand(QString verb, QString arg)
             ui->actionLaunchInstance->trigger();
         else if (verb == "activate")
             instanceActivated(view->currentIndex());
-        else if (verb == "options")
-            findChild<QMenu*>("groveOptions")->popup(QCursor::pos());
+        else if (verb == "options") {
+            quick->options.clear();
+            quick->optionKey = arg;
+            root->setProperty("optionList", quick->actionsFor(findChild<QMenu*>("groveOptions")->actions(), quick->options, tr("Instance")));
+            root->setProperty("route", "options");
+        }
         else if (verb == "folder")
             ui->actionViewSelectedInstFolder->trigger();
         else if (verb == "pin")
@@ -346,4 +572,58 @@ void MainWindow::groveCommand(QString verb, QString arg)
             APPLICATION->showInstanceWindow(inst, verb == "settingsPage" ? QString("settings") : verb);
     }
     syncGrove();
+}
+
+// Host existing providers in the main workspace. Keep their original accept,
+// validation and cancellation paths while the QML page retains its state.
+int MainWindow::runGrovePanel(QDialog& dialog, const QString& title)
+{
+    if (!studioActive || grovePanel)
+        return dialog.exec();
+    QScopedValueRollback<QDialog*> current(grovePanel, &dialog);
+    QWidget panel(ui->centralWidget);
+    panel.setObjectName("grovePanel");
+    panel.setAttribute(Qt::WA_StyledBackground);
+    panel.setStyleSheet(panelStyle());
+    auto* column = new QVBoxLayout(&panel);
+    column->setContentsMargins(16, 12, 16, 12);
+    auto* bar = new QHBoxLayout;
+    auto* back = new QPushButton(tr("Back"), &panel);
+    auto* heading = new QLabel(title, &panel);
+    heading->setObjectName("groveHeading");
+    bar->addWidget(back);
+    bar->addSpacing(10);
+    bar->addWidget(heading, 1);
+    column->addLayout(bar);
+    auto* content = new QScrollArea(&panel);
+    content->setWidgetResizable(true);
+    content->setFrameShape(QFrame::NoFrame);
+    column->addWidget(content, 1);
+    dialog.setWindowModality(Qt::NonModal);
+    dialog.setParent(content, Qt::Widget);
+    content->setWidget(&dialog);
+    ui->horizontalLayout->addWidget(&panel);
+    auto* mode = findChild<QAction*>("groveMode");
+    mode->setEnabled(false);
+    studio->hide();
+    studio->setEnabled(false);
+    panel.show();
+    QEventLoop loop;
+    connect(back, &QPushButton::clicked, &dialog, &QDialog::reject);
+    auto* escape = new QShortcut(QKeySequence(Qt::Key_Escape), &panel);
+    connect(escape, &QShortcut::activated, &dialog, &QDialog::reject);
+    connect(&dialog, &QDialog::finished, &loop, &QEventLoop::quit);
+    dialog.show();
+    dialog.setFocus();
+    if (dialog.isVisible())
+        loop.exec(QEventLoop::DialogExec);
+    panel.hide();
+    const int result = dialog.result();
+    content->takeWidget();
+    dialog.setParent(this, Qt::Dialog);
+    mode->setEnabled(true);
+    studio->setEnabled(true);
+    studio->show();
+    studio->setFocus();
+    return result;
 }

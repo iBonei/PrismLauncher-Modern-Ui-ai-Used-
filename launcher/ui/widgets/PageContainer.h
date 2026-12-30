@@ -63,7 +63,6 @@ class PageContainer : public QWidget, public BasePageContainer {
     void addButtons(QLayout* buttons);
 
     void useSidebarStyle(bool sidebar);
-    void useSourceTabs();
 
     /*
      * Save any unsaved state and prepare to be closed.

@@ -116,7 +116,7 @@ NewInstanceDialog::NewInstanceDialog(const QString& initialGroup,
     m_container->layout()->setContentsMargins(0, 0, 0, 0);
     const bool studio = APPLICATION->settings()->get("StudioLibrary").toBool();
     if (studio) {
-        m_container->useSourceTabs();
+        m_container->hidePageList();
         ui->verticalLayout->setContentsMargins(18, 14, 18, 14);
         ui->verticalLayout->setSpacing(12);
         ui->iconButton->setIconSize(QSize(56, 56));
@@ -173,6 +173,7 @@ NewInstanceDialog::NewInstanceDialog(const QString& initialGroup,
     // Bonk Qt over its stupid head and make sure it understands which button is the default one...
     // See: https://stackoverflow.com/questions/24556831/qbuttonbox-set-default-button
     auto* okButton = m_buttons->button(QDialogButtonBox::Ok);
+    okButton->setObjectName("grovePrimary");
     okButton->setDefault(true);
     okButton->setAutoDefault(true);
     okButton->setText(studio ? tr("Create instance") : tr("OK"));
@@ -228,7 +229,8 @@ void NewInstanceDialog::chooseSource(const QString& id)
 
 void NewInstanceDialog::reject()
 {
-    APPLICATION->settings()->set("NewInstanceGeometry", QString::fromUtf8(saveGeometry().toBase64()));
+    if (isWindow())
+        APPLICATION->settings()->set("NewInstanceGeometry", QString::fromUtf8(saveGeometry().toBase64()));
 
     // This is just so that the pages get the close() call and can react to it, if needed.
     m_container->prepareToClose();
@@ -249,7 +251,8 @@ void NewInstanceDialog::accept()
         return;
     }
 
-    APPLICATION->settings()->set("NewInstanceGeometry", QString::fromUtf8(saveGeometry().toBase64()));
+    if (isWindow())
+        APPLICATION->settings()->set("NewInstanceGeometry", QString::fromUtf8(saveGeometry().toBase64()));
     importIconNow();
 
     // This is just so that the pages get the close() call and can react to it, if needed.
@@ -467,7 +470,8 @@ void NewInstanceDialog::importIconNow()
         m_instIconKey = m_importIconName.mid(0, m_importIconName.lastIndexOf('.'));
         m_importIcon = false;
     }
-    APPLICATION->settings()->set("NewInstanceGeometry", QString::fromUtf8(saveGeometry().toBase64()));
+    if (isWindow())
+        APPLICATION->settings()->set("NewInstanceGeometry", QString::fromUtf8(saveGeometry().toBase64()));
 }
 
 bool NewInstanceDialog::eventFilter(QObject* watched, QEvent* event)

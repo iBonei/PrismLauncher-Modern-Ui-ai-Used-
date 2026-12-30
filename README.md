@@ -1,11 +1,12 @@
-# Prism Modern UI · Studio
+# Grove
 
 An unofficial interface for [Prism Launcher 12.0.0](https://github.com/PrismLauncher/PrismLauncher/releases/tag/12.0.0). This experimental fork is independent of the Prism Launcher project. The upstream documentation and download badges below refer to upstream builds.
 
 - Use **Ctrl+F** to search by instance, group, cached Minecraft version or loader. Pin favorites, filter running games and switch between cards and rows.
-- Select a game to launch it, open its console, manage mods and worlds or access the full editor. **More** and right-click expose instance actions.
-- **New** opens a tabbed source browser. In settings and the instance editor, **Ctrl+J** searches available pages.
-- **Prism → Switch to Classic** restores standard toolbars and group management. Use **Ctrl+Shift+L** to switch back.
+- Select a game to launch it, open its console, manage mods and worlds or access the full editor. **Options** and right-click expose instance actions.
+- **New instance** pairs Minecraft versions with compatible loader builds. Open **Pack sources** to browse providers or import a local archive. In advanced settings and the instance editor, **Ctrl+J** searches available pages.
+- **Settings → Classic mode** restores standard toolbars and group management. Use **Ctrl+Shift+L** to switch back.
+- Select your name to switch or manage accounts. **Tools** searches folders, maintenance commands, themes and help.
 - See [Windows packaging](packaging/windows/README.md) for local builds. Test with a separate data directory and copies of your instances first.
 
 ---

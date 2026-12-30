@@ -55,7 +55,8 @@ InstanceWindow::InstanceWindow(MinecraftInstance* instance, QWidget* parent) : Q
     setAttribute(Qt::WA_DeleteOnClose);
 
     auto icon = APPLICATION->icons()->getIcon(m_instance->iconKey());
-    QString windowTitle = tr("Console window for ") + m_instance->name();
+    QString windowTitle = APPLICATION->settings()->get("StudioLibrary").toBool()
+                              ? "Grove  /  " + m_instance->name() : tr("Console window for ") + m_instance->name();
 
     // Set window properties
     {

@@ -50,7 +50,22 @@ int main(int argc, char** argv)
         {"running",false},{"playable",true},{"editable",true},{"pinned",true},{"icon","qrc:/grove/Mark.svg"},{"last",1},{"date",""},{"group",""}}});
     root->setProperty("selectedKey", "sample");
     root->setProperty("packs", QVariantList{QVariantMap{{"title","Sample pack"},{"description","Example description"}}});
-    for (QString route : {"home","library","instance","discover","settings","create"})
+    root->setProperty("profiles", QVariantList{QVariantMap{{"name","Player"},{"key","test"},{"online",true},{"busy",false},{"inUse",false},{"current",true}}});
+    root->setProperty("accountName", "Player");
+    root->setProperty("loaderName", "Fabric");
+    root->setProperty("builds", QStringList{"0.16.10", "0.16.9"});
+    root->setProperty("buildName", "0.16.10");
+    root->setProperty("loadingBuilds", false);
+    QVariantList actions;
+    for (const QString& section : {"Folders","Edit","Help","View"})
+        actions.append(QVariantMap{{"section",section},{"title",section+" action"},{"index",1},{"checked",false},{"available",true},{"shortcut",""}});
+    root->setProperty("toolsList",actions);
+    root->setProperty("optionList",actions);
+    root->setProperty("directories",QStringList{"instances"});
+    for (QString route : {"home","library","instance","discover","settings","create","tools","options","accounts","sources","importer"})
         render(route, route);
+    view.resize(800,560);
+    for (QString route : {"accounts","tools","create"})
+        render(route, route + "-compact");
     return failures ? 3 : 0;
 }

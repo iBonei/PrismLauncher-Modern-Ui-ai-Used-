@@ -1,5 +1,6 @@
 <RCC><qresource prefix="/grove">
   <file>Home.qml</file>
+  <file>Panel.qss</file>
   <file>Glyph.qml</file>
   <file>Mark.svg</file>
   <file>valley.jpg</file>

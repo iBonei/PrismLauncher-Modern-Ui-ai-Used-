@@ -8,6 +8,42 @@ Rectangle {
     width: 1100; height: 720
     signal command(string verb, string arg)
     property string route: "home"
+    property var profiles: []
+    property bool supportsMS: true
+    property bool supportsCF: true
+    property var toolsList: []
+    property var optionList: []
+    property string loaderName: "Vanilla"
+    property string buildName: ""
+    property var builds: []
+    property bool loadingBuilds: false
+    property var directories: []
+    property string destination: ""
+    property string groupName: ""
+    property bool useTemplate: false
+    property string creationError: ""
+    property string importError: ""
+    property string importName: ""
+    property string importPath: ""
+    property string sourceOrigin: "create"
+    function loadBuilds(force) {
+        creationError=""
+        builds=[]
+        buildName=""
+        loadingBuilds=loaderName!=="Vanilla" && chosen!==""
+        if (loadingBuilds) command("loaders",force?"retry":"")
+    }
+    onChosenChanged: loadBuilds(false)
+    onLoaderNameChanged: loadBuilds(false)
+    function createWithLoader() {
+        go("create")
+        if (loaderName==="Vanilla") loaderName="Fabric"
+    }
+    function openSources() {
+        sourceOrigin=route
+        go("sources")
+    }
+
     property string selectedKey: ""
     property string accountName: ""
     property var items: []
@@ -39,6 +75,7 @@ Rectangle {
         command("search",term)
     }
     function go(next) {
+        if (next==="tools") command("tools","")
         if (next==="discover" && !packs.length && !searching) searchPacks("")
         if (next==="create" && !versions.length && !loadingVersions) {
             loadingVersions=true
@@ -52,7 +89,7 @@ Rectangle {
         route="instance"
     }
     function play(card) { command(card.running?"console":"play",card.key) }
-    onItemsChanged: if (!items.length && route==="instance") route="library"
+    onItemsChanged: if (!items.length && (route==="instance"||route==="options")) route="library"
     onVersionsChanged: if (!chosen && versions.length) chosen=(versions.find(x=>x.kind==="release")||versions[0]).name
     Shortcut { sequence: "Ctrl+F"; onActivated: { if (app.route!=="discover") app.go("library"); Qt.callLater(()=>body.item.focusSearch()) } }
     Shortcut { sequence: "Escape"; onActivated: app.go(app.route==="instance"?"library":"home") }
@@ -112,6 +149,7 @@ Rectangle {
     component Field: Rectangle {
         id: field
         property alias value: input.text
+        property alias maxChars: input.maximumLength
         property string hint
         property string symbol: "search"
         signal accepted()
@@ -165,7 +203,7 @@ Rectangle {
         label: app.narrow?"":name
         caption: name
         selected: app.route===page || (page==="library"&&app.route==="instance")
-        onClicked: page==="tools"?app.command("tools",""):app.go(page)
+        onClicked: app.go(page)
     }
     Rectangle {
         id: rail
@@ -187,7 +225,7 @@ Rectangle {
             Rectangle { x: 16; width: rail.width-32; height: 1; color: "#31323a" }
             Hit {
                 x: 12; width: rail.width-24; height: 55; caption: app.accountName||"Sign in"
-                onClicked: app.command(app.accountName?"profiles":"accounts","")
+                onClicked: app.go("accounts")
                 Rectangle { anchors.fill: parent; color: parent.containsMouse?"#24262c":"transparent"; radius: 10 }
                 Rectangle {
                     x: 9; y: 11; width: 34; height: 34; radius: 17; color: "#34363e"
@@ -207,23 +245,26 @@ Rectangle {
         x: rail.width+app.gap; width: app.width-x-app.gap; height: parent.height
         Label {
             y: 20; height: 43; font.pixelSize: 27; font.bold: true; font.letterSpacing: -0.6
-            text: ({home:"Home",library:"Library",discover:"Discover modpacks",instance:"Instance",settings:"Settings",create:"New instance"})[app.route]||""
+            text: ({home:"Home",library:"Library",discover:"Discover modpacks",instance:"Instance",settings:"Settings",create:"New instance",tools:"Tools",accounts:"Accounts",options:"Instance actions",sources:"Pack sources",importer:"Import"})[app.route]||""
         }
         Button {
             y: 23; anchors.right: parent.right
-            symbol: app.route==="instance"?"back":app.route==="create"?"layers":app.route==="settings"?"sliders":app.route==="discover"?"compass":"plus"
-            label: ({instance:"Library",create:"Mod loaders & more",settings:"Advanced",discover:"Other sources"})[app.route]||"New instance"
+            symbol: ["instance","sources","tools","accounts","options","importer"].includes(app.route)?"back":app.route==="create"?"layers":app.route==="settings"?"sliders":app.route==="discover"?"compass":"plus"
+            label: ({instance:"Library",create:"Pack sources",tools:"Home",accounts:"Home",options:"Instance",sources:"Back",importer:"New instance",settings:"Advanced",discover:"Other sources"})[app.route]||"New instance"
             onClicked: {
                 if (app.route==="instance") app.go("library")
                 else if (app.route==="settings") app.command("settings","")
-                else if (app.route==="create"||app.route==="discover") app.command("source","vanilla")
+                else if (app.route==="create"||app.route==="discover") app.openSources()
+                else if (app.route==="sources") app.go(app.sourceOrigin)
+                else if (app.route==="options") app.go("instance")
+                else if (["accounts","tools"].includes(app.route)) app.go("home")
                 else app.go("create")
             }
         }
         Loader {
             id: body
             y: 82; height: parent.height-y-16; width: parent.width
-            sourceComponent: ({home:homePage,library:libraryPage,create:createPage,discover:discoverPage,instance:instancePage,settings:settingsPage})[app.route] || homePage
+            sourceComponent: ({home:homePage,library:libraryPage,create:createPage,tools:toolsPage,options:toolsPage,accounts:accountsPage,sources:sourcesPage,importer:importPage,discover:discoverPage,instance:instancePage,settings:settingsPage})[app.route] || homePage
         }
     }
     component Banner: Rectangle {
@@ -320,15 +361,15 @@ Rectangle {
             Row {
                 y: headline.y+40; width: parent.width; spacing: 12; visible: !home.latest
                 Tile { width: (parent.width-24)/3; stacked:true; title:"Modpacks"; sub:"Browse Modrinth"; symbol:"compass"; tint:"#8dbdff"; onClicked: app.go("discover") }
-                Tile { width: (parent.width-24)/3; stacked:true; title:"Mod loaders"; sub:"Fabric, Forge and more"; symbol:"layers"; tint:"#ffb783"; onClicked: app.command("source","vanilla") }
-                Tile { width: (parent.width-24)/3; stacked:true; title:"Import"; sub:"From a file or URL"; symbol:"download"; onClicked: app.command("source","import") }
+                Tile { width: (parent.width-24)/3; stacked:true; title:"Mod loaders"; sub:"Fabric, Forge and more"; symbol:"layers"; tint:"#ffb783"; onClicked: app.createWithLoader() }
+                Tile { width: (parent.width-24)/3; stacked:true; title:"Import"; sub:"From a file or URL"; symbol:"download"; onClicked: app.go("importer") }
             }
             Tile {
                 visible: !home.latest && y+height<=parent.height
                 y: headline.y+190; width: parent.width; symbol: app.accountName?"folder":"user"; tint:"#bbc5d9"
                 title: app.accountName?"Open instances folder":"Connect your Minecraft account"
                 sub: app.accountName?"View local files":"Sign in with Microsoft to play"
-                onClicked: app.command(app.accountName?"folderRoot":"accounts","")
+                onClicked: app.accountName?app.command("folderRoot",""):app.go("accounts")
             }
         }
     }
@@ -362,37 +403,242 @@ Rectangle {
         id: createPage
         Item {
             id: wizard
-            property bool snapshots: false
-            Field { width:parent.width; symbol:"box"; hint:"Instance name (defaults to version)"; value:app.customName; onValueChanged:app.customName=value }
-            Field { id: filter; y:54; width:parent.width-250; hint:"Search versions" }
+            property string category: "Releases"
+            property bool extras: false
+            readonly property var matches: app.versions.filter(x=>
+                (category==="Releases"?x.kind==="release":category==="Snapshots"?x.kind==="snapshot":!["release","snapshot"].includes(x.kind)) &&
+                x.name.toLowerCase().includes(filter.value.toLowerCase().trim()))
+            Field { width:parent.width; symbol:"box"; hint:"Name your instance (optional)"; value:app.customName; onValueChanged:app.customName=value }
+            Item {
+                id: choices
+                y:58; width: parent.width; height: parent.height-y-62
+                visible:!wizard.extras
+                Item {
+                    width:Math.floor(parent.width*0.49); height:parent.height
+                    Label { text:"Minecraft version"; font.pixelSize:16; font.bold:true }
+                    Row {
+                        y:30; spacing:4
+                        Repeater {
+                            model:["Releases","Snapshots","Older"]
+                            Button {
+                                required property string modelData
+                                flat:true; height:34; width:(choices.width*0.49-10)/3
+                                label:modelData; selected:wizard.category===label
+                                onClicked:{
+                                    wizard.category=label
+                                    filter.value=""
+                                    if(wizard.matches.length) app.chosen=wizard.matches[0].name
+                                }
+                            }
+                        }
+                    }
+                    Field { id:filter; y:73; width:parent.width; height:36; hint:"Filter versions" }
+                    ListView {
+                        id: versionRows; y:117; height:parent.height-y; width:parent.width; clip:true
+                        model:wizard.matches
+                        delegate: Button {
+                            required property var modelData
+                            width:versionRows.width-3; height:38; label:modelData.name; symbol:"box"; flat:true; alignStart:true
+                            selected:app.chosen===label
+                            onClicked:app.chosen=label
+                        }
+                        Button {
+                            visible: !versionRows.count; anchors.centerIn:parent
+                            label:app.loadingVersions?"Loading versions…":app.versions.length?"No matches · Clear":"Reload versions"
+                            enabled:!app.loadingVersions
+                            onClicked:{ if(app.versions.length)filter.value="";else app.go("create") }
+                        }
+                    }
+                }
+                Rectangle { x:parent.width/2; width:1; height:parent.height; color:"#2b2e36" }
+                Item {
+                    anchors.right:parent.right; width:parent.width*0.48; height:parent.height
+                    Label { text:"Mod loader"; font.pixelSize:16; font.bold:true }
+                    Grid {
+                        id: loaderGrid; y:30; width:parent.width; columns:3; spacing:5
+                        Repeater {
+                            model:["Vanilla","Fabric","Forge","NeoForge","Quilt","LiteLoader"]
+                            Button {
+                                required property string modelData
+                                width:(loaderGrid.width-10)/3; height:36; label:modelData
+                                selected:app.loaderName===label; onClicked:app.loaderName=label
+                            }
+                        }
+                    }
+                    Label { y:121; width:parent.width; color:app.muted; text:app.loaderName==="Vanilla"?"No mods or loader":app.loaderName+"  /  "+app.chosen }
+                    ListView {
+                        id: buildRows; y:150; width:parent.width; height:parent.height-y; clip:true
+                        visible:app.loaderName!=="Vanilla"; model:app.builds
+                        delegate: Button {
+                            required property string modelData
+                            width:buildRows.width-3; height:38; flat:true; alignStart:true; label:modelData
+                            selected:app.buildName===label; onClicked:app.buildName=label
+                        }
+                        Button {
+                            visible:!buildRows.count; enabled:!app.loadingBuilds; anchors.centerIn:parent
+                            label:app.loadingBuilds?"Finding builds…":"No builds available · Retry"
+                            onClicked:app.loadBuilds(true)
+                        }
+                    }
+                }
+            }
+            Column {
+                y:60; width:parent.width; spacing:12; visible:wizard.extras
+                Field { width:parent.width; hint:"Instance group (optional)"; symbol:"folder"; value:app.groupName; onValueChanged:app.groupName=value }
+                Button { label:"Use instance template"; symbol:"layers"; selected:app.useTemplate; onClicked:app.useTemplate=!app.useTemplate }
+                Label { text:"Install location"; color:app.muted }
+                ListView {
+                    id: locations; width:parent.width; height:Math.max(64,choices.height-148); clip:true; model:app.directories
+                    delegate: Hit {
+                        required property string modelData
+                        required property int index
+                        width:locations.width; height:40; caption:modelData
+                        Rectangle { anchors.fill:parent; radius:8; color:parent.containsMouse?"#2a3033":"#1b1d22" }
+                        Label { x:12; width:parent.width-24; height:parent.height; text:parent.modelData; elide:Text.ElideMiddle; color:parent.modelData===(app.destination||app.directories[0])?app.accent:"white" }
+                        onClicked:{app.destination=modelData;app.creationError=""}
+                    }
+                }
+            }
             Row {
-                y:56; anchors.right:parent.right; spacing:5
-                Button { label:"Releases"; selected:!wizard.snapshots; onClicked:wizard.snapshots=false }
-                Button { label:"Snapshots"; selected:wizard.snapshots; onClicked:wizard.snapshots=true }
+                anchors.bottom:parent.bottom; spacing:6
+                Button { label:wizard.extras?"Versions":"Options"; symbol:wizard.extras?"back":"sliders"; onClicked:wizard.extras=!wizard.extras }
+                Button { label:"Import"; symbol:"download"; onClicked:app.go("importer") }
             }
-            ListView {
-                id: versionsView; y:110; width:parent.width; height:parent.height-y-65; clip:true
-                model: app.versions.filter(x=>x.kind===(wizard.snapshots?"snapshot":"release")&&x.name.toLowerCase().includes(filter.value.toLowerCase()))
-                delegate: Button {
-                    required property var modelData
-                    width:versionsView.width-4; height:44; label:modelData.name; symbol:"box"; flat:true; alignStart:true
-                    selected: app.chosen===label
-                    onClicked:app.chosen=label
-                }
-                Button {
-                    visible: !versionsView.count; anchors.centerIn:parent
-                    label:app.loadingVersions?"Loading versions…":app.versions.length?"No matches · Clear search":"Couldn’t load versions · Retry"
-                    enabled:!app.loadingVersions
-                    onClicked: { if(app.versions.length) filter.value=""; else app.go("create") }
-                }
+            Label {
+                x:245; anchors.bottom:parent.bottom; width:parent.width-x-132; height:40; font.pixelSize:13
+                text:app.creationError||[app.chosen,app.loaderName,app.buildName].filter(Boolean).join("   /   ")
+                color:app.creationError?"#ffa289":app.muted
             }
-            Button { anchors.bottom:parent.bottom; symbol:"download"; label:"Import file or URL"; onClicked:app.command("source","import") }
             Button {
-                anchors.right:parent.right; anchors.bottom:parent.bottom; primary:true; symbol:"plus"
-                enabled: versionsView.model.some(x=>x.name===app.chosen)
-                label:enabled?"Create "+app.chosen:"Select a version"
+                anchors.right:parent.right; anchors.bottom:parent.bottom; primary:true; symbol:"plus"; label:"Create"
+                enabled:wizard.matches.some(x=>x.name===app.chosen) && (app.loaderName==="Vanilla"||!!app.buildName)
                 onClicked:app.command("create",app.chosen)
             }
+        }
+    }
+    Component {
+        id: accountsPage
+        Flickable {
+            id: accounts
+            property string removing: ""
+            clip:true; contentHeight:accountColumn.height+10; boundsBehavior:Flickable.StopAtBounds
+            Column {
+                id:accountColumn; width:accounts.width; spacing:12
+                Row {
+                    spacing:8
+                    Button { label:"Add Microsoft"; symbol:"plus"; primary:true; enabled:app.supportsMS; onClicked:app.command("signIn","") }
+                    Button { label:"Add offline"; symbol:"user"; onClicked:app.command("offline","") }
+                    Button { label:"No default"; selected:!app.accountName; onClicked:app.command("noDefault","") }
+                }
+                Label { text:app.profiles.length?"Choose a profile for your next launch.":"Sign in to add your first Minecraft account."; color:app.muted }
+                Repeater {
+                    model:app.profiles
+                    Rectangle {
+                        id: profile
+                        required property var modelData
+                        required property int index
+                        width:accounts.width; height:135; color:"#1a1c22"; radius:14
+                        border.color:modelData.current?"#65884c":"#30323b"
+                        Rectangle {
+                            x:17; y:16; width:44; height:44; radius:13; color:profile.modelData.current?"#30432b":"#30323b"
+                            Label { anchors.centerIn:parent; font.bold:true; font.pixelSize:19; color:app.accent; text:profile.modelData.name.slice(0,1).toUpperCase() }
+                        }
+                        Label { x:76; y:14; text:profile.modelData.name; font.pixelSize:17; font.bold:true; width:parent.width-235 }
+                        Label { x:76; y:40; text:(profile.modelData.online?"Microsoft":"Offline")+(profile.modelData.inUse?"   /   In use":profile.modelData.busy?"   /   Updating":""); color:app.muted }
+                        Button {
+                            anchors.right:parent.right; anchors.rightMargin:16; y:19
+                            label:profile.modelData.current?"Default profile":"Set default"
+                            selected:profile.modelData.current; enabled:!profile.modelData.busy
+                            onClicked:app.command("account.use",profile.modelData.key)
+                        }
+                        Row {
+                            x:16; y:80; spacing:6; visible:accounts.removing!==profile.modelData.key
+                            Button { label:"Skins"; symbol:"picture"; enabled:profile.modelData.online&&!profile.modelData.busy; onClicked:app.command("account.skins",profile.modelData.key) }
+                            Button { label:"Refresh"; symbol:"refresh"; enabled:profile.modelData.online&&!profile.modelData.busy; onClicked:app.command("account.refresh",profile.modelData.key) }
+                            Button { label:"Up"; enabled:profile.index>0; onClicked:app.command("account.up",profile.modelData.key) }
+                            Button { label:"Down"; enabled:profile.index+1<app.profiles.length; onClicked:app.command("account.down",profile.modelData.key) }
+                            Button { label:"Remove"; flat:true; enabled:!profile.modelData.inUse&&!profile.modelData.busy; onClicked:accounts.removing=profile.modelData.key }
+                        }
+                        Row {
+                            x:16; y:80; spacing:10; visible:accounts.removing===profile.modelData.key
+                            Label { height:38; text:"Remove this account from Grove?"; color:"#ffb3a4" }
+                            Button { label:"Cancel"; onClicked:accounts.removing="" }
+                            Button { label:"Remove"; onClicked:{app.command("account.remove",profile.modelData.key);accounts.removing=""} }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Component {
+        id: toolsPage
+        Item {
+            id: tools
+            readonly property bool instanceMode: app.route==="options"
+            readonly property var entries: instanceMode?app.optionList:app.toolsList
+            property string section: "All"
+            Field { id:searchTool; width:parent.width; hint:"Search actions and folders" }
+            Flickable {
+                y:55; height:42; width:parent.width; contentWidth:toolTabs.width; clip:true
+                Row {
+                id:toolTabs; spacing:4
+                Repeater {
+                    model:["All"].concat(tools.entries.map(x=>x.section).filter((s,i,a)=>a.indexOf(s)===i))
+                    Button { required property string modelData; label:modelData; selected:tools.section===label; flat:true; onClicked:tools.section=label }
+                }
+            }
+            }
+            ListView {
+                id:actionList; width:parent.width; y:105; height:parent.height-y; clip:true; spacing:5
+                model:tools.entries.filter(x=>(tools.section==="All"||x.section===tools.section) && (x.title+" "+x.section).toLowerCase().includes(searchTool.value.toLowerCase()))
+                delegate: Hit {
+                    id:actionRow
+                    required property var modelData
+                    width:actionList.width; height:53; caption:modelData.title; enabled:modelData.available; opacity:enabled?1:0.42
+                    Rectangle { anchors.fill:parent; radius:10; color:actionRow.containsMouse?"#292d34":"#1b1d23"; border.color:actionRow.activeFocus?app.accent:"transparent" }
+                    Glyph { x:16; y:17; glyph:actionRow.modelData.section==="Folders"?"folder":actionRow.modelData.checked?"star":"right"; ink:app.accent }
+                    Label { x:49; height:parent.height; width:parent.width-250; text:actionRow.modelData.title; font.weight:Font.DemiBold }
+                    Label { anchors.right:parent.right; anchors.rightMargin:18; height:parent.height; text:[actionRow.modelData.section,actionRow.modelData.shortcut].filter(Boolean).join("    /    "); color:app.muted; font.pixelSize:12 }
+                    onClicked:{
+                        app.command(tools.instanceMode?"option":"tool",String(modelData.index))
+                        if (tools.instanceMode) app.route="instance"
+                    }
+                }
+                Label { anchors.centerIn:parent; visible:!actionList.count; text:"No matching actions"; color:app.muted }
+            }
+        }
+    }
+    Component {
+        id: sourcesPage
+        Flickable {
+            id:sources; clip:true; contentHeight:catalog.height; boundsBehavior:Flickable.StopAtBounds
+            Grid {
+                id:catalog; width:sources.width; columns:2; spacing:10
+                Repeater {
+                    model:[["Minecraft","Versions and mod loaders","box","create"],["Import","File or URL","download","importer"],["Modrinth","Browse modpacks","compass","discover"],["CurseForge","Browse modpacks","layers","flame"],["ATLauncher","Browse packs","box","atl"],["Technic","Browse packs","layers","technic"],["FTB","Browse packs","box","ftb"],["FTB Legacy","Older packs","folder","legacy_ftb"],["FTB App","Import installed packs","download","import_ftb"]].filter(x=>x[3]!=="flame"||app.supportsCF)
+                    Tile {
+                        required property var modelData
+                        width:(catalog.width-10)/2; title:modelData[0]; sub:modelData[1]; symbol:modelData[2]
+                        onClicked: ["create","importer","discover"].includes(modelData[3])?app.go(modelData[3]):app.command("source",modelData[3])
+                    }
+                }
+            }
+        }
+    }
+    Component {
+        id: importPage
+        Column {
+            spacing:14
+            Tile { title:"Choose a modpack"; sub:"ZIP or MRPACK archive"; symbol:"folder"; width:parent.width; onClicked:app.command("browse","") }
+            Field {
+                id:pathField; maxChars:4096; width:parent.width; hint:"File path or download URL"; symbol:"download"
+                value:app.importPath
+                onValueChanged:{app.importPath=value;app.importError=""}
+                Connections { target:app; function onImportPathChanged(){ if(pathField.value!==app.importPath) pathField.value=app.importPath } }
+            }
+            Field { width:parent.width; hint:"Instance name (optional)"; symbol:"box"; value:app.importName; onValueChanged:app.importName=value }
+            Label { text:app.importError; color:"#ffa28a"; width:parent.width; visible:!!text }
+            Button { primary:true; label:"Import instance"; enabled:!!app.importPath.trim(); onClicked:app.command("import",app.importPath) }
         }
     }
     Component {
@@ -446,7 +692,7 @@ Rectangle {
             id:settings; clip:true; contentHeight:options.height+12; boundsBehavior:Flickable.StopAtBounds
             Column {
                 id:options; spacing:10; width:settings.width
-                Tile { title:app.accountName||"Sign in"; sub:"Manage Minecraft accounts"; width:parent.width; symbol:"user"; onClicked:app.command("accounts","") }
+                Tile { title:app.accountName||"Sign in"; sub:"Manage Minecraft accounts"; width:parent.width; symbol:"user"; onClicked:app.go("accounts") }
                 Repeater {
                     model:[["LaunchMaximized","Start Minecraft maximized"],["ShowConsole","Open console on launch"],["ShowConsoleOnError","Show console on error"],["ShowGameTime","Display playtime"],["EditInstanceOnDoubleClick","Edit on double-click in Classic"]]
                     Hit {

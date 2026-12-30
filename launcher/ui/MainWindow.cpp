@@ -46,6 +46,9 @@
 #include "ui_MainWindow.h"
 
 #include <QDir>
+#include <QDialog>
+#include <QQuickWidget>
+#include <QQuickItem>
 #include <QFileInfo>
 #include <QUrl>
 #include <QUrlQuery>
@@ -900,7 +903,7 @@ void MainWindow::addInstance(const QString& url, const QMap<QString, QString>& e
     NewInstanceDialog newInstDlg(groupName, url, extra_info, this);
     if (extra_info.contains("groveSource"))
         newInstDlg.chooseSource(extra_info.value("groveSource"));
-    if (!newInstDlg.exec())
+    if (!runGrovePanel(newInstDlg, tr("Install a modpack")))
         return;
 
     APPLICATION->settings()->set("LastUsedGroupForNewInstance", newInstDlg.instGroup());
@@ -914,6 +917,10 @@ void MainWindow::addInstance(const QString& url, const QMap<QString, QString>& e
 
 void MainWindow::on_actionAddInstance_triggered()
 {
+    if (studioActive) {
+        QMetaObject::invokeMethod(static_cast<QQuickWidget*>(studio)->rootObject(), "go", Q_ARG(QVariant, QVariant("create")));
+        return;
+    }
     addInstance();
 }
 
@@ -1435,7 +1442,7 @@ void MainWindow::on_actionManageSkins_triggered()
 
     if (account && (account->accountType() == AccountType::MSA) && !account->isActive()) {
         SkinManageDialog dialog(this, account);
-        dialog.exec();
+        runGrovePanel(dialog, tr("Skins"));
     }
 }
 
@@ -1636,6 +1643,11 @@ void MainWindow::on_actionViewSelectedInstFolder_triggered()
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {
+    if (grovePanel) {
+        event->ignore();
+        grovePanel->reject();
+        return;
+    }
     // Save the window state and geometry.
     APPLICATION->settings()->set("MainWindowState", QString::fromUtf8((studioActive ? classicState : saveState()).toBase64()));
     APPLICATION->settings()->set("MainWindowGeometry", QString::fromUtf8(saveGeometry().toBase64()));

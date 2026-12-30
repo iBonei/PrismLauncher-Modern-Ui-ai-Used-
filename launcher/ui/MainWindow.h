@@ -46,6 +46,7 @@
 
 #include "minecraft/auth/MinecraftAccount.h"
 
+class QDialog;
 class EditableLabel;
 class LaunchController;
 class NewsChecker;
@@ -75,6 +76,7 @@ class MainWindow : public QMainWindow {
     void changeEvent(QEvent* event) override;
 
     void setupStudio();
+    int runGrovePanel(QDialog& dialog, const QString& title);
     void checkInstancePathForProblems();
 
     void updatesAllowedChanged(bool allowed);
@@ -243,6 +245,7 @@ class MainWindow : public QMainWindow {
    private:
     Ui::MainWindow* ui;
     QWidget* studio = nullptr;
+    QDialog* grovePanel = nullptr;
     void syncGrove();
     bool studioActive = false;
     QByteArray classicState;

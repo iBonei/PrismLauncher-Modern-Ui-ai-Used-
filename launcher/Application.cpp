@@ -1689,7 +1689,10 @@ void Application::ShowGlobalSettings(class QWidget* parent, QString openPage)
         SettingsObject::Lock lock(APPLICATION->settings());
         PageDialog dlg(m_globalSettingsProvider.get(), std::move(openPage), parent);
         connect(&dlg, &PageDialog::applied, this, &Application::globalSettingsApplied);
-        dlg.exec();
+        if (m_mainWindow && parent == m_mainWindow)
+            m_mainWindow->runGrovePanel(dlg, tr("Advanced settings"));
+        else
+            dlg.exec();
     }
 }
 
