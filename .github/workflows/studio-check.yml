@@ -1,0 +1,34 @@
+name: Studio Windows check
+on:
+  push:
+    branches: [prism12-studio]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: ./.github/actions/setup-dependencies
+        with:
+          build-type: Release
+          artifact-name: Windows-MSVC
+          vcvars-arch: amd64
+          qt-version: 6.11.2
+      - name: Configure
+        run: cmake --preset default -DLauncher_BUILD_PLATFORM=studio -DENABLE_LTO=OFF
+      - name: Compile
+        run: cmake --build --preset default --config Release
+      - name: Test
+        run: ctest --preset default --build-config Release --no-tests=error
