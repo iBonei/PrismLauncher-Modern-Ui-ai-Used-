@@ -36,3 +36,27 @@ jobs:
         run: cmake --install build --config Release
       - name: Verify portable ZIP
         run: ./packaging/windows/build-release.ps1 -SkipBuild -PortableOnly
+      - name: Prepare one-click portable download
+        shell: pwsh
+        run: |
+          $zip = Get-Item "dist/Prism-Modern-UI-Portable-12.0.0.zip"
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath Studio
+          foreach ($file in "prismlauncher.exe", "portable.txt", "Qt6Core.dll", "platforms/qwindows.dll") {
+            if (!(Test-Path "Studio/$file")) { throw "Missing $file in the portable app" }
+          }
+          Copy-Item LICENSE Studio/LICENSE.txt
+          @"
+          Prism Modern UI Studio 12.0.0 | Unofficial Windows test build
+          This fork is independent of the Prism Launcher project and is not endorsed by it.
+          Extract the whole ZIP into a new folder, then open prismlauncher.exe.
+          Keep portable.txt in place to store your data in this folder.
+          Source and license information
+          ${{ github.server_url }}/${{ github.repository }}/tree/${{ github.sha }}
+          "@ | Set-Content Studio/START-HERE.txt
+      - name: Save portable Windows app
+        uses: actions/upload-artifact@v7
+        with:
+          name: Prism-Studio-12.0.0-Windows-x64
+          path: Studio/
+          if-no-files-found: error
+          retention-days: 14
