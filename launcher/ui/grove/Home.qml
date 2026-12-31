@@ -156,7 +156,36 @@ Rectangle {
     onVersionsChanged: if (!chosen && versions.length) chosen=(versions.find(x=>x.kind==="release")||versions[0]).name
     Shortcut { sequence: "Ctrl+K"; onActivated: { app.go("library"); Qt.callLater(()=>body.item.focusSearch()) } }
     Shortcut { sequence: "Ctrl+F"; onActivated: { if (app.route!=="discover") app.go("library"); Qt.callLater(()=>body.item.focusSearch()) } }
-    Shortcut { sequence: "Escape"; onActivated: app.go(app.route==="instance"?"library":"home") }
+    Shortcut { sequence: "Escape"; onActivated: if(context.card) context.card=null; else app.go(app.route==="instance"?"library":"home") }
+    MouseArea {
+        id:context; property var card:null
+        anchors.fill:parent; z:8; visible:!!card; acceptedButtons:Qt.AllButtons
+        onClicked:card=null
+        function show(item,pt) {
+            menu.x=Math.min(app.width-menu.width-8,pt.x)
+            menu.y=Math.min(app.height-menu.height-8,pt.y)
+            card=item
+        }
+        Rectangle {
+            id:menu; width:230; height:actions.height+16; radius:13; color:"#202229"; border.color:"#383d48"
+            Column {
+                id:actions; x:8; y:8; spacing:2
+                Label { width:200; x:10; height:32; color:app.muted; text:context.card?context.card.name:"" }
+                Repeater {
+                    model:[["Manage","sliders","overview"],["Mods","layers","mods"],["Artwork","picture","art"],["Open folder","folder","folder"],["All actions","more","options"]]
+                    Button {
+                        required property var modelData
+                        width:214; height:35; flat:true; alignStart:true; label:modelData[0]; symbol:modelData[1]
+                        onClicked:{
+                            const card=context.card; context.card=null
+                            if(modelData[2]==="overview" || modelData[2]==="mods") app.manage(card,modelData[2])
+                            else app.command(modelData[2],card.key)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     component Label: Text {
         color: "#f5f6fa"
@@ -297,7 +326,7 @@ Rectangle {
             Nav { name:"Discover"; page:"discover"; symbol:"compass" }
             Nav { visible:!app.prefs.GroveHideCreate; name:"New instance"; page:"create"; symbol:"plus" }
             Nav { name:"Downloads"; page:"downloads"; symbol:"download"
-                Rectangle { visible:app.pending>0; anchors.right:parent.right; anchors.rightMargin:4; y:3; width:21; height:21; radius:11; color:app.accent
+                Rectangle { visible:app.pending>0; anchors.right:parent.right; anchors.rightMargin:app.smallRail?-5:4; y:app.smallRail?0:3; width:app.smallRail?16:21; height:width; radius:11; color:app.accent
                     Label { anchors.centerIn:parent; text:String(app.pending); font.pixelSize:11; font.bold:true; color:"#101115" }
                 }
             }
@@ -433,7 +462,7 @@ Rectangle {
                 symbol: "box"; art: game.modelData.icon
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onClicked: mouse=>{
-                    if (mouse && mouse.button===Qt.RightButton) app.command("options",game.modelData.key)
+                    if (mouse && mouse.button===Qt.RightButton) context.show(game.modelData,mapToItem(app,mouse.x,mouse.y))
                     else app.manage(game.modelData)
                 }
             }

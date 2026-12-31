@@ -22,6 +22,7 @@ class Transfers : public QObject {
     QTimer ticker;
     int serial = 0;
     QObject* root = nullptr;
+    QObject* owner = nullptr;
     QSettings log{QDir(APPLICATION->dataRoot()).filePath("grove/history.ini"), QSettings::IniFormat};
 
     void publish()
@@ -45,6 +46,7 @@ class Transfers : public QObject {
         list.append(history);
         root->setProperty("downloads", list);
         root->setProperty("pending", count);
+        if (owner) owner->setProperty("grovePending",count);
         if (count == 0)
             ticker.stop();
     }
@@ -66,7 +68,8 @@ class Transfers : public QObject {
                 continue;
             }
             e->state = "Downloading";
-            e->elapsed.restart();
+            t->prepareBackgroundInstall();
+            e->elapsed.start();
             std::weak_ptr<Entry> weak(e);
             connect(t->transfer(), &Task::progress, this, [weak](qint64 now, qint64 total) {
                 if (auto row = weak.lock()) { row->bytes = now; row->total = total; }
@@ -96,8 +99,19 @@ class Transfers : public QObject {
     }
 
    public:
-    void initialize(QObject* object)
+    bool busy(MinecraftInstance* inst) const
     {
+        for (const auto& e : rows) {
+            if (e->state=="Cancelled" || e->state=="Failed") continue;
+            auto* target = e->task->targetModel();
+            if (target && target->instance()==inst) return true;
+        }
+        return false;
+    }
+
+    void initialize(QObject* object, QObject* window)
+    {
+        owner = window;
         root = object;
         history = log.value("installed").toList();
         ticker.setInterval(350);

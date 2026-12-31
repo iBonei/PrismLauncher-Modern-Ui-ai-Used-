@@ -1,6 +1,6 @@
 # Windows release packaging
 
-This folder contains packaging for the unofficial Prism Modern UI fork.
+This folder contains packaging for the unofficial Grove fork.
 
 ## Build a local release
 
@@ -12,7 +12,7 @@ From an **x64 Native Tools Command Prompt for VS 2022** at the repository root:
 powershell -ExecutionPolicy Bypass -File .\packaging\windows\build-release.ps1 -Version 12.0.0
 ```
 
-The script builds the MSVC Release configuration, runs CMake's install/bundle step, creates a portable ZIP in `dist\`, and creates a Windows installer with Inno Setup 6 when `ISCC.exe` is available.
+The Windows workflow renders the Grove icon before building and renames the portable executable to `Grove.exe` after packaging. Local builds retain the original executable name in the ZIP. The script builds the MSVC Release configuration, runs CMake's install/bundle step, creates a portable ZIP in `dist\`, and creates a Windows installer with Inno Setup 6 when `ISCC.exe` is available.
 
 If Inno Setup is not installed yet, the ZIP is still produced. After installing Inno Setup 6, rerun:
 
@@ -22,7 +22,7 @@ powershell -ExecutionPolicy Bypass -File .\packaging\windows\build-release.ps1 -
 
 Outputs:
 
-- `dist\Prism-Modern-UI-Setup-12.0.0.exe`
+- `dist\Grove-Setup-12.0.0.exe`
 - `dist\Prism-Modern-UI-Portable-12.0.0.zip`
 
 ## Distribution note

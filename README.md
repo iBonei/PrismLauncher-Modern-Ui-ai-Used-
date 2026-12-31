@@ -2,6 +2,21 @@
 
 An unofficial interface for [Prism Launcher 12.0.0](https://github.com/PrismLauncher/PrismLauncher/releases/tag/12.0.0). This experimental fork is independent of the Prism Launcher project. The upstream documentation and download badges below refer to upstream builds.
 
+## Windows quick start
+
+Choose the latest successful [Studio Windows check](https://github.com/iBonei/PrismLauncher-Modern-Ui-ai-Used-/actions/workflows/studio-check.yml?query=branch%3Aprism12-studio). Sign in to GitHub to download an artifact. Extract the ZIP first.
+
+- **Grove-Installer-x64** installs Grove for your Windows user. Run the new installer in the same location for future upgrades. The installed app stores data in `%LOCALAPPDATA%\Grove` by default.
+- **Grove-Windows-x64** runs directly from the extracted folder. Keep `portable.txt` with `Grove.exe`. Back up your portable installation before changing versions.
+- Choose **Import from Prism** on the empty home page or in Settings. Close games and the old launcher first. Choose the old `instances` folder to copy its games, or one instance folder. Existing destinations are skipped. Sign in again for accounts. Imports leave old launcher settings and credentials behind.
+- **Settings** checks GitHub for completed builds, with an optional startup check. Open the newer build to download its installer. Grove never executes an update unattended.
+
+## Using Grove
+
+- **Discover** searches Modrinth or CurseForge for projects. CurseForge requires a configured key. Choose an instance to filter by game version and applicable loader. Check additional dependencies before confirming. **Downloads** manages these resource installs and updates. Long pauses can time out and need a retry. Minecraft launch files and whole packs retain their own progress windows.
+- **Update all** applies eligible preselected updates in the current resource tab. Back up important saves first. **Settings → View backups** opens snapshots taken before managed Modrinth and CurseForge pack updates. Copy a snapshot to a new instance folder to restore it with the launcher closed. Snapshots include saves, consume disk space and have no automatic expiry. Linked directories are unsupported.
+- **Mods** displays potential dependency gaps, duplicate IDs and known game-version issues. Bundled dependencies can trigger false positives. **Console → Analyze** checks a local crash report or game log for common errors. No log upload is required.
+- Click your profile for library statistics and **3D skin & capes**. The 3D preview uses OpenGL and falls back to a static preview when unavailable.
 - Use **Ctrl+F** or **Ctrl+K** in Grove to search by instance, group, cached Minecraft version or loader. Pin favorites, filter running games and switch between cards and rows.
 - **Add artwork** saves your chosen PNG, JPEG or WebP in the launcher data directory under `grove/artwork`. Pick **Change artwork** or **Remove custom artwork** in Overview. The original file is never modified. Copy this directory too when migrating portable installations.
 - Grove requests project images by provider and project ID for managed Modrinth, CurseForge, FTB and ATLauncher packs. It caches available images locally. Without a matching image, Grove leaves the cover blank. Custom instances do not trigger artwork searches.

@@ -182,6 +182,7 @@ class Request : public Task {
 
     /// the network reply
     bool m_paused = false;
+    bool m_deferredFinish = false;
     std::unique_ptr<QNetworkReply> m_reply;
     QByteArray m_errorResponse;
 

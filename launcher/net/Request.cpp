@@ -356,6 +356,10 @@ void Request::handleAutoRetry(int64_t delay)
 
 void Request::downloadFinished()
 {
+    if (m_paused && m_state == State::Running && !m_reply->error()) {
+        m_deferredFinish = true;
+        return;
+    }
     // currently waiting for retry
     if (m_retryTimer.isActive()) {
         return;
@@ -421,6 +425,11 @@ void Request::downloadFinished()
 void Request::pauseTransfer(bool paused)
 {
     m_paused = paused;
+    if (!paused && m_deferredFinish && isRunning()) {
+        m_deferredFinish = false;
+        downloadFinished();
+        return;
+    }
     if (m_reply && !m_reply->isFinished()) {
         m_reply->setReadBufferSize(paused ? 65536 : 0);
         if (!paused && m_reply->bytesAvailable() && isRunning())

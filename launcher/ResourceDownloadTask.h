@@ -44,6 +44,7 @@ class ResourceDownloadTask : public SequentialTask {
     const QString& getName() const { return m_pack->name; }
     ModPlatform::IndexedPack::Ptr getPack() { return m_pack; }
 
+    void prepareBackgroundInstall();
     ResourceFolderModel* targetModel() const;
     void pauseTransfer(bool paused) { m_transfer->pauseTransfer(paused); }
     Net::Request* transfer() const { return m_transfer.get(); }

@@ -8,11 +8,28 @@
 #include <QTimer>
 #include <QBuffer>
 #include "../../launcher/ui/grove/Cover.h"
+#include "../../launcher/ui/grove/Copy.h"
+#include "../../launcher/ui/grove/Diagnosis.h"
 
 int main(int argc, char** argv)
 {
     qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& s) { fprintf(stderr, "%s\n", qPrintable(s)); });
     QApplication app(argc, argv);
+    QTemporaryDir test;
+    if (!test.isValid()) return 9;
+    QDir tree(test.path());
+    tree.mkpath("source/.minecraft/logs");
+    QFile marker(tree.filePath("source/instance.cfg"));
+    if (!marker.open(QIODevice::WriteOnly) || marker.write("[General]")<=0) return 10;
+    marker.close();
+    QFile trace(tree.filePath("source/.minecraft/logs/latest.log"));
+    if (!trace.open(QIODevice::WriteOnly) || trace.write("java.lang.OutOfMemoryError")<=0) return 11;
+    trace.close();
+    if (!Grove::copyTree(tree.filePath("source"),tree.filePath("imported")) ||
+        Grove::copyTree(tree.filePath("source"),tree.filePath("imported")) ||
+        Grove::copyTree(tree.filePath("source"),tree.filePath("source/nested")) ||
+        !tree.exists("source/instance.cfg") || !tree.exists("imported/instance.cfg") ||
+        !Grove::diagnose(tree.filePath("imported/.minecraft")).contains("Memory")) return 12;
     QQuickWidget view;
     int failures = 0;
     QObject::connect(view.engine(), &QQmlEngine::warnings, &view, [&](const QList<QQmlError>& errors) {
@@ -73,6 +90,10 @@ int main(int argc, char** argv)
     root->setProperty("directories",QStringList{"instances"});
     for (QString route : {"home","library","instance","discover","settings","create","tools","options","accounts","sources","importer"})
         render(route, route);
+    root->setProperty("category","mod");
+    root->setProperty("target","sample");
+    render("discover","filtered");
+    root->setProperty("category","modpack");
     render("instance", "overview");
     auto* scene = root->findChild<QQuickItem*>("instanceScene");
     if (!scene || !scene->property("source").toUrl().isEmpty())

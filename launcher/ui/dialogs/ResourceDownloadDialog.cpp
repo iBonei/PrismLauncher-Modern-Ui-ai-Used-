@@ -220,6 +220,11 @@ void ResourceDownloadDialog::confirm()
         });
     }
 
+    if (selected.size()==1 && depNames.isEmpty() && selectedPage()->groveInstall && !selected.first()->getVersion().downloadUrl.isEmpty()) {
+        confirmDialog->deleteLater();
+        accept();
+        return;
+    }
     if (confirmDialog->exec() != 0) {
         auto deselected = confirmDialog->deselectedResources();
         for (auto* page : m_container->getPages()) {

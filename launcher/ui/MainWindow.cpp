@@ -1648,6 +1648,11 @@ void MainWindow::closeEvent(QCloseEvent* event)
         grovePanel->reject();
         return;
     }
+    if (property("grovePending").toInt() > 0) {
+        QMessageBox::information(this, tr("Downloads in progress"), tr("Finish or cancel your resource installs in Downloads before closing Grove."));
+        event->ignore();
+        return;
+    }
     // Save the window state and geometry.
     APPLICATION->settings()->set("MainWindowState", QString::fromUtf8((studioActive ? classicState : saveState()).toBase64()));
     APPLICATION->settings()->set("MainWindowGeometry", QString::fromUtf8(saveGeometry().toBase64()));

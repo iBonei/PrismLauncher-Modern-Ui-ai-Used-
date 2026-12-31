@@ -111,7 +111,9 @@ class GroveWindows final : public QObject {
             if (widget && widget->isWindow() && !widget->property("groveStyled").toBool() &&
                 (qobject_cast<QDialog*>(obj) || qobject_cast<QMenu*>(obj) || qobject_cast<InstanceWindow*>(obj))) {
                 widget->setProperty("groveStyled", true);
-                widget->setStyleSheet(panelStyle() + widget->styleSheet());
+                auto theme = panelStyle();
+                theme.replace("#bbf57d", APPLICATION->settings()->get("GroveAccent").toString());
+                widget->setStyleSheet(theme + widget->styleSheet());
             }
         }
         return false;
@@ -205,7 +207,7 @@ void MainWindow::setupStudio()
         return;
     }
     quick->desktop.initialize(quick,quick->rootObject());
-    quick->transfers.initialize(quick->rootObject());
+    quick->transfers.initialize(quick->rootObject(),this);
     studio = quick;
     studio->hide();
     studio->setAcceptDrops(true);
@@ -401,6 +403,10 @@ void MainWindow::groveCommand(QString verb, QString arg)
         QDesktopServices::openUrl(QUrl::fromLocalFile(folder.absolutePath()));
         return;
     }
+    if ((verb=="migrate" || verb=="refresh" || verb=="classic") && property("grovePending").toInt()>0) {
+        root->setProperty("notice",tr("Wait for resource installs to finish first."));
+        return;
+    }
     if (verb=="migrate") {
         auto from = QFileDialog::getExistingDirectory(this, tr("Select your old instances folder or an individual instance"),
             QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)+"/PrismLauncher/instances");
@@ -569,8 +575,8 @@ void MainWindow::groveCommand(QString verb, QString arg)
             }
         } else {
             auto* target = APPLICATION->instances()->getInstanceById(catalog.target);
-            if (!target || !target->canEdit() || target->isRunning()) {
-                root->setProperty("notice",tr("Select an instance with the game closed."));
+            if (!target || quick->transfers.busy(target) || !target->canEdit() || target->isRunning()) {
+                root->setProperty("notice",tr("Select an idle instance with no downloads in progress."));
                 return;
             }
             using Dialog = ResourceDownload::ResourceDownloadDialog;
@@ -659,6 +665,10 @@ void MainWindow::groveCommand(QString verb, QString arg)
         setSelectedInstanceById(arg);
         if (m_selectedInstance != inst)
             return;
+        if (quick->transfers.busy(inst) && verb!="select" && verb!="folder" && verb!="pin" && verb!="art" && verb!="resetArt") {
+            root->setProperty("notice",tr("Finish or cancel this instance’s downloads first."));
+            return;
+        }
         auto notify = [root](const QString& msg) {
             root->setProperty("notice", QString());
             root->setProperty("notice", msg);
@@ -768,7 +778,9 @@ int MainWindow::runGrovePanel(QDialog& dialog, const QString& title)
     QWidget panel(ui->centralWidget);
     panel.setObjectName("grovePanel");
     panel.setAttribute(Qt::WA_StyledBackground);
-    panel.setStyleSheet(panelStyle());
+    auto panelTheme = panelStyle();
+    panelTheme.replace("#bbf57d", APPLICATION->settings()->get("GroveAccent").toString());
+    panel.setStyleSheet(panelTheme);
     auto* column = new QVBoxLayout(&panel);
     column->setContentsMargins(16, 12, 16, 12);
     auto* bar = new QHBoxLayout;
@@ -778,6 +790,14 @@ int MainWindow::runGrovePanel(QDialog& dialog, const QString& title)
     bar->addWidget(back);
     bar->addSpacing(10);
     bar->addWidget(heading, 1);
+#ifdef Q_OS_WIN
+    auto* minimize = new QPushButton(tr("Minimize"), &panel);
+    auto* maximize = new QPushButton(tr("Maximize / Restore"), &panel);
+    connect(minimize,&QPushButton::clicked,this,&QWidget::showMinimized);
+    connect(maximize,&QPushButton::clicked,this,[this] { isMaximized()?showNormal():showMaximized(); });
+    bar->addWidget(minimize);
+    bar->addWidget(maximize);
+#endif
     column->addLayout(bar);
     auto* content = new QScrollArea(&panel);
     content->setWidgetResizable(true);

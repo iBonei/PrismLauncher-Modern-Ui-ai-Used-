@@ -103,6 +103,21 @@ ResourceDownloadTask::ResourceDownloadTask(ModPlatform::IndexedPack::Ptr pack,
     addTask(m_filesNetJob);
 }
 
+void ResourceDownloadTask::prepareBackgroundInstall()
+{
+    // A paused or cancelled transfer must never advance the installed version.
+    // Commit metadata only after the provider file has passed its validators.
+    m_filesNetJob->setAskRetry(false);
+    disconnect(m_filesNetJob.get(), &NetJob::failed, this, &ResourceDownloadTask::downloadFailed);
+    if (!m_update_task)
+        return;
+    clear();
+    addTask(m_filesNetJob);
+    addTask(m_update_task);
+    disconnect(m_filesNetJob.get(), &NetJob::succeeded, this, &ResourceDownloadTask::downloadSucceeded);
+    connect(m_update_task.get(), &Task::succeeded, this, &ResourceDownloadTask::downloadSucceeded);
+}
+
 ResourceFolderModel* ResourceDownloadTask::targetModel() const
 {
     return m_pack_model.data();
