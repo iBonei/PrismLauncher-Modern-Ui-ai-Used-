@@ -71,6 +71,7 @@ class ResourceDownloadDialog : public QDialog, public BasePageProvider {
                                                   MinecraftInstance* instance,
                                                   bool suppressInitialSearch = false);
 
+    void reviewSelection() { confirm(); }
     void initializeContainer();
     void connectButtons();
 

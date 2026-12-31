@@ -427,6 +427,15 @@ void ResourcePage::versionListUpdated(const QModelIndex& index)
 
         m_selectedVersionIndex = m_ui->versionSelectionBox->currentData().toInt();
 
+        if (groveInstall && currentPack && !groveProject.isEmpty() && currentPack->addonId.toString()==groveProject &&
+            m_selectedVersionIndex>=0 && m_selectedVersionIndex<currentPack->versions.size()) {
+            groveProject.clear();
+            QTimer::singleShot(0,this,[this] {
+                if (!isVisible() || !m_parentDialog->getTasks().isEmpty()) return;
+                onResourceSelected();
+                if (!m_parentDialog->getTasks().isEmpty()) m_parentDialog->reviewSelection();
+            });
+        }
         if (m_enableQueue.contains(index.row())) {
             m_enableQueue.remove(index.row());
             onResourceToggle(index);
@@ -693,7 +702,7 @@ void ResourcePage::openProject(const QVariant& projectID)
     auto* okBtn = buttonBox->button(QDialogButtonBox::Ok);
     okBtn->setDefault(true);
     okBtn->setAutoDefault(true);
-    okBtn->setText(tr("Reinstall"));
+    okBtn->setText(groveInstall ? tr("Install") : tr("Reinstall"));
     okBtn->setShortcut(tr("Ctrl+Return"));
     okBtn->setEnabled(false);
 
@@ -704,7 +713,10 @@ void ResourcePage::openProject(const QVariant& projectID)
 
     connect(okBtn, &QPushButton::clicked, this, [this] {
         onResourceSelected();
-        m_parentDialog->accept();
+        if (groveInstall)
+            m_parentDialog->reviewSelection();
+        else
+            m_parentDialog->accept();
     });
 
     connect(cancelBtn, &QPushButton::clicked, m_parentDialog, &ResourceDownloadDialog::reject);

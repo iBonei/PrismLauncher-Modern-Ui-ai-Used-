@@ -177,6 +177,7 @@ void Request::executeTask()
         return;
     }
     m_reply.reset(rep);
+    if (m_paused) rep->setReadBufferSize(65536);
     connect(rep, &QNetworkReply::uploadProgress, this, &Request::onProgress);
     connect(rep, &QNetworkReply::downloadProgress, this, &Request::onProgress);
     connect(rep, &QNetworkReply::finished, this, &Request::downloadFinished);
@@ -417,8 +418,20 @@ void Request::downloadFinished()
     emitSucceeded();
 }
 
+void Request::pauseTransfer(bool paused)
+{
+    m_paused = paused;
+    if (m_reply && !m_reply->isFinished()) {
+        m_reply->setReadBufferSize(paused ? 65536 : 0);
+        if (!paused && m_reply->bytesAvailable() && isRunning())
+            downloadReadyRead();
+    }
+}
+
 void Request::downloadReadyRead()
 {
+    if (m_paused)
+        return;
     if (m_state == State::Running) {
         auto data = m_reply->readAll();
         auto result = m_sink->write(data);

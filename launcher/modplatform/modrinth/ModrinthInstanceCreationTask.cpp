@@ -1,3 +1,4 @@
+#include "ui/grove/Storage.h"
 #include "ModrinthInstanceCreationTask.h"
 
 #include "Application.h"
@@ -86,6 +87,11 @@ void ModrinthCreationTask::executeTask()
     }
 
     // Remove repeated files, we don't need to download them!
+    if (!Grove::beforeUpdate(inst)) {
+        emitFailed(tr("Grove could not complete a backup. Close the game and check free space, links and folder permissions."));
+        return;
+    }
+
     QDir oldInstDir(inst->instanceRoot());
 
     QString oldIndexFolder(FS::PathCombine(oldInstDir.absolutePath(), "mrpack"));

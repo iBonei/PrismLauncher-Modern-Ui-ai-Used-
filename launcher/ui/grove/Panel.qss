@@ -33,3 +33,11 @@ QProgressBar::chunk { background: #4d7936; border-radius: 5px; }
 QScrollBar:vertical { background: #17191e; width: 10px; }
 QScrollBar::handle:vertical { background: #434650; border-radius: 4px; min-height: 30px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QComboBox QAbstractItemView { padding: 6px; background: #20222a; border: 1px solid #41444d; selection-background-color: #314131; }
+QComboBox::drop-down { border: none; width: 24px; }
+QScrollBar:horizontal { background: #17191e; height: 10px; }
+QScrollBar::handle:horizontal { background: #434650; border-radius: 4px; min-width: 30px; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
+QScrollBar::handle:hover { background: #697180; }
+QToolTip { color: #f5f6fa; background: #252831; padding: 6px; border: 1px solid #41444d; }
+QMenu::item:disabled { color: #888d98; }

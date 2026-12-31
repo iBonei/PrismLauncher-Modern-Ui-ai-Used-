@@ -93,6 +93,7 @@ ResourceDownloadTask::ResourceDownloadTask(ModPlatform::IndexedPack::Ptr pack,
                 break;
         }
     }
+    m_transfer = action;
     m_filesNetJob->addNetAction(action);
     connect(m_filesNetJob.get(), &NetJob::succeeded, this, &ResourceDownloadTask::downloadSucceeded);
     connect(m_filesNetJob.get(), &NetJob::progress, this, &ResourceDownloadTask::downloadProgressChanged);
@@ -102,20 +103,25 @@ ResourceDownloadTask::ResourceDownloadTask(ModPlatform::IndexedPack::Ptr pack,
     addTask(m_filesNetJob);
 }
 
+ResourceFolderModel* ResourceDownloadTask::targetModel() const
+{
+    return m_pack_model.data();
+}
+
 void ResourceDownloadTask::downloadSucceeded()
 {
     m_filesNetJob.reset();
     auto oldName = std::get<0>(to_delete);
     auto oldFilename = std::get<1>(to_delete);
 
-    if (oldName.isEmpty() || oldFilename == m_pack_version.fileName) {
+    if (!m_pack_model || oldName.isEmpty() || oldFilename == m_pack_version.fileName) {
         return;
     }
 
     m_pack_model->uninstallResource(oldFilename, true);
 
     // also rename the shader config file
-    if (dynamic_cast<ShaderPackFolderModel*>(m_pack_model) != nullptr) {
+    if (dynamic_cast<ShaderPackFolderModel*>(m_pack_model.data()) != nullptr) {
         QFileInfo oldConfig(m_pack_model->dir(), oldFilename + ".txt");
         QFileInfo newConfig(m_pack_model->dir(), getFilename() + ".txt");
 

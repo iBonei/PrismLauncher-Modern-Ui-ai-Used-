@@ -131,6 +131,7 @@ class Request : public Task {
 
    public:
     ~Request() override = default;
+    void pauseTransfer(bool paused);
     void addValidator(Validator* v);
     auto abort() -> bool override;
     auto canAbort() const -> bool override { return true; }
@@ -180,6 +181,7 @@ class Request : public Task {
     QNetworkAccessManager* m_network = nullptr;
 
     /// the network reply
+    bool m_paused = false;
     std::unique_ptr<QNetworkReply> m_reply;
     QByteArray m_errorResponse;
 

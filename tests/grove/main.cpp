@@ -42,6 +42,8 @@ int main(int argc, char** argv)
         if (frame.isNull() || !frame.save("captures/" + name + ".png"))
             ++failures;
     };
+    root->setProperty("chrome",true);
+    root->setProperty("prefs",QVariantMap{{"GroveAccent","#bbf57d"},{"GroveAutoCheck",true},{"GroveBackups",true},{"GroveDim",75},{"GroveBlur",12}});
     render("home", "first-run");
     view.resize(800,560);
     render("home", "compact");
@@ -55,6 +57,10 @@ int main(int argc, char** argv)
     root->setProperty("packs", QVariantList{QVariantMap{{"title","Sample pack"},{"description","Example description"}}});
     root->setProperty("profiles", QVariantList{QVariantMap{{"name","Player"},{"key","test"},{"online",true},{"busy",false},{"inUse",false},{"current",true}}});
     root->setProperty("accountName", "Player");
+    root->setProperty("pending",1);
+    root->setProperty("downloads",QVariantList{QVariantMap{{"name","Sodium   /   Survival"},{"state","Downloading"},{"number",1},{"ratio",0.36},{"detail","3 MB/s   ·   2 s left"}},
+        QVariantMap{{"name","Iris   /   Survival"},{"state","Installed"},{"number",0},{"ratio",1.0},{"detail","Today"}}});
+    render("downloads","downloads");
     root->setProperty("loaderName", "Fabric");
     root->setProperty("builds", QStringList{"0.16.10", "0.16.9"});
     root->setProperty("buildName", "0.16.10");
@@ -121,7 +127,7 @@ int main(int argc, char** argv)
     render("library","mixed");
     root->setProperty("layoutMode",2);
     render("library","details");
-    for (QString route : {"accounts","tools","create"})
+    for (QString route : {"accounts","tools","create","settings","downloads","discover"})
         render(route, route + "-compact");
     return failures ? 3 : 0;
 }

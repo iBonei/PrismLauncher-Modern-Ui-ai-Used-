@@ -96,10 +96,27 @@ class Editor {
         QVariantList rows;
         ++generation;
         if (resources) {
+            QMap<QString,int> enabledIds;
+            if (icons->mods) {
+                for (int i=0; i<icons->mods->size(); ++i) {
+                    const auto& mod = icons->mods->at(i);
+                    if (mod.enabled() && !mod.modId().isEmpty()) ++enabledIds[mod.modId()];
+                }
+            }
+            const QSet<QString> builtin{"java","minecraft","forge","neoforge","fabricloader","quilt_loader"};
             for (int i = 0; i < resources->size(); ++i) {
-                const auto& r = resources->at(i);
+                auto& r = resources->at(i);
+                if (current) r.updateIssues(current.data());
+                auto warnings = r.issues();
+                if (icons->mods && r.enabled()) {
+                    const auto& mod = icons->mods->at(i);
+                    if (enabledIds.value(mod.modId())>1) warnings.append(QObject::tr("Duplicate mod ID: %1").arg(mod.modId()));
+                    for (const auto& dep : mod.dependencies())
+                        if (!dep.isEmpty() && !builtin.contains(dep) && !enabledIds.contains(dep))
+                            warnings.append(QObject::tr("Check dependency: %1").arg(dep));
+                }
                 rows.append(QVariantMap{{"key", r.internalId()}, {"name", r.name()}, {"info", r.version() + "   " + r.sizeStr()},
-                    {"enabled", r.enabled()}, {"icon", icons->mods ? QString("image://modthumb/%1/%2").arg(generation).arg(i) : QString()}});
+                    {"warning",warnings.join("   ·   ")},{"enabled", r.enabled()}, {"icon", icons->mods ? QString("image://modthumb/%1/%2").arg(generation).arg(i) : QString()}});
             }
         } else if (worlds) {
             for (const auto& world : worlds->allWorlds())

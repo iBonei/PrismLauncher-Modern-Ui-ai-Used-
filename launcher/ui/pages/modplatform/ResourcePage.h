@@ -82,6 +82,8 @@ class ResourcePage : public QWidget, public BasePage {
     auto getDialog() const -> const ResourceDownloadDialog* { return m_parentDialog; }
     auto getModel() const -> ResourceModel* { return m_model; }
 
+    QString groveProject;
+    bool groveInstall = false;
     bool inProjectMode() const { return m_projectMode; }
 
    protected:

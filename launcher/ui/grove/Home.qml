@@ -51,6 +51,38 @@ Rectangle {
     property var versions: []
     property var packs: []
     property bool searching: false
+    property string category:"modpack"
+    property bool curse:false
+    property string target:""
+    property string catalogTerm:""
+    property string diagnosis:""
+    property var downloads:[]
+    property int pending:0
+    property bool chrome:false
+    property string wallpaper:""
+    property bool updateReady:false
+    property string updateText:""
+    readonly property int topInset:chrome?34:0
+    readonly property bool dense:!!prefs.GroveCompact || height<590
+    readonly property bool smallRail:narrow||!!prefs.GroveRail
+    readonly property bool reduced:!!prefs.GroveMotionOff
+    Image { anchors.fill:parent; visible:!!app.wallpaper; asynchronous:true; source:app.wallpaper; fillMode:Image.PreserveAspectCrop; smooth:true; opacity:1-Number(app.prefs.GroveDim??75)/100 }
+    Rectangle {
+        visible:app.chrome; width:parent.width; height:app.topInset; color:"#131419"
+        Label { x:18; height:parent.height; text:"Grove    /    "+(app.route==="instance"&&app.active?app.active.name:heading.text); width:parent.width-185; color:app.muted; font.pixelSize:12 }
+        Row {
+            anchors.right:parent.right
+            Repeater {
+                model:[["min","Minimize","−"],["max","Maximize or restore","□"],["close","Close","×"]]
+                Hit {
+                    id:win; required property var modelData
+                    width:48; height:34; caption:modelData[1]; onClicked:app.command("window",modelData[0])
+                    Rectangle { anchors.fill:parent; color:win.containsMouse?(win.modelData[0]==="close"?"#ba3446":"#30343d"):"transparent" }
+                    Label { anchors.centerIn:parent; text:win.modelData[2]; font.pixelSize:18 }
+                }
+            }
+        }
+    }
     property bool searchError: false
     property bool loadingVersions: false
     property string customName: ""
@@ -64,22 +96,26 @@ Rectangle {
     property int ramLimit: 16384
     property string notice: ""
     onNoticeChanged: dismiss.restart()
-    onEditorTabChanged: if (route==="instance") command("editor","")
+    function loadEditor() {
+        command("editor","")
+        if(editorTab==="console" && selectedKey) { diagnosis=""; command("diagnose",selectedKey) }
+    }
+    onEditorTabChanged: if (route==="instance") loadEditor()
     property bool editorOpen: route==="instance"
-    onEditorOpenChanged: command("editor","")
+    onEditorOpenChanged: if(editorOpen) loadEditor(); else command("editor","")
     Timer { id:dismiss; interval:3400; onTriggered:app.notice="" }
     Rectangle {
         z:10; anchors.horizontalCenter:parent.horizontalCenter; anchors.bottom:parent.bottom; anchors.bottomMargin:20
         width:Math.min(parent.width-50,message.implicitWidth+36); height:message.height+26
         radius:12; color:"#283429"; border.color:"#486044"; opacity:app.notice?1:0
-        Behavior on opacity { NumberAnimation { duration:125 } }
+        Behavior on opacity { NumberAnimation { duration:app.reduced?0:125 } }
         Label { id:message; anchors.centerIn:parent; width:parent.width-36; text:app.notice; wrapMode:Text.Wrap; color:app.accent }
     }
     property int order: 0
-    readonly property color accent: "#bbf57d"
+    readonly property color accent: prefs.GroveAccent||"#bbf57d"
     readonly property color muted: "#a3a7b1"
     readonly property bool narrow: width < 930
-    readonly property int gap: narrow ? 22 : 32
+    readonly property int gap: dense?16:narrow?22:32
     readonly property var recent: Array.from(items).sort((a,b)=>b.last-a.last)
     readonly property var active: items.find(x=>x.key===selectedKey) || recent[0] || null
     readonly property var shown: Array.from(items).filter(x=>
@@ -87,13 +123,18 @@ Rectangle {
         (x.name+" "+x.group+" "+x.version).toLowerCase().includes(query.toLowerCase().trim())
     ).sort((a,b)=>Number(b.pinned)-Number(a.pinned) || (order===0?b.last-a.last:order===1?a.name.localeCompare(b.name):b.seconds-a.seconds))
     function searchPacks(term) {
+        catalogTerm=term
         searching=true
+        packs=[]
         searchError=false
         command("search",term)
     }
     function go(next) {
         if (next==="tools") command("tools","")
-        if (next==="discover" && !packs.length && !searching) searchPacks("")
+        if (next==="discover") {
+            if (!target && active) target=active.key
+            searchPacks(catalogTerm)
+        }
         if (next==="create" && !versions.length && !loadingVersions) {
             loadingVersions=true
             command("versions","")
@@ -145,7 +186,7 @@ Rectangle {
         property bool selected: false
         property bool alignStart: false
         scale: pressed?0.96:1
-        Behavior on scale { NumberAnimation { duration:90; easing.type:Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration:app.reduced?0:90; easing.type:Easing.OutCubic } }
         caption: label
         width: label ? inner.width+30 : 38
         height: 38
@@ -154,7 +195,7 @@ Rectangle {
             anchors.fill: parent; radius: 9
             color: btn.pressed?"#41464d":btn.primary?(btn.containsMouse?"#d1ffa0":app.accent):btn.selected?"#253025":btn.containsMouse?"#2b2e37":btn.flat?"transparent":"#21232a"
             border.color: btn.activeFocus ? app.accent : "transparent"
-            Behavior on color { ColorAnimation { duration: 115 } }
+            Behavior on color { ColorAnimation { duration:app.reduced?0:115 } }
         }
         Row {
             id: inner
@@ -203,11 +244,11 @@ Rectangle {
         property color tint: app.accent
         property bool stacked: false
         caption: title
-        height: gallery?188:stacked?134:76
+        height: gallery?188:stacked?134:gameTile&&app.dense?62:76
         Rectangle {
             anchors.fill: parent; radius: 14; color: tile.containsMouse?"#252831":"#1a1c22"
             border.color: tile.activeFocus?app.accent:tile.containsMouse?"#464a53":"#2a2c33"
-            Behavior on color { ColorAnimation { duration: 120 } }
+            Behavior on color { ColorAnimation { duration:app.reduced?0:120 } }
         }
         Rectangle {
             visible: !tile.cover
@@ -217,12 +258,12 @@ Rectangle {
             Image { id: artImage; anchors.centerIn: parent; width: 35; height: 35; source: tile.art; fillMode: Image.PreserveAspectFit; cache: false }
         }
         Image {
-            x: 10; y: 8; width: tile.stacked?parent.width-20:tile.detailed?116:66; height:tile.gallery?109:tile.stacked?55:60
+            x: 10; y: tile.gameTile&&app.dense&&!tile.stacked?1:8; width: tile.stacked?parent.width-20:tile.detailed?116:66; height:tile.gallery?109:tile.stacked?55:60
             source:tile.cover; asynchronous:true; sourceSize.width:480; clip:true
             fillMode:implicitWidth>implicitHeight*1.3?Image.PreserveAspectCrop:Image.PreserveAspectFit
             horizontalAlignment:Image.AlignLeft
             opacity:status===Image.Ready?1:0
-            Behavior on opacity { NumberAnimation { duration:140 } }
+            Behavior on opacity { NumberAnimation { duration:app.reduced?0:140 } }
         }
         Column {
             x: tile.stacked?16:tile.cover?(tile.detailed?140:88):70; y: tile.gallery?126:tile.stacked?66:(parent.height-height)/2
@@ -236,30 +277,37 @@ Rectangle {
     component Nav: Button {
         required property string page
         property string name
-        x: 13; width: rail.width-26; height: 44
-        flat: true; alignStart: !app.narrow
-        label: app.narrow?"":name
+        x: 13; width: rail.width-26; height: app.dense?36:44
+        flat: true; alignStart: !app.smallRail
+        label: app.smallRail?"":name
         caption: name
         selected: app.route===page || (page==="library"&&app.route==="instance")
         onClicked: app.go(page)
     }
     Rectangle {
-        id: rail
-        width: app.narrow?76:196; height: parent.height; color: "#16171c"
+        id: rail; y:app.topInset
+        width: app.smallRail?76:196; height: parent.height-y; color: "#16171c"
         Rectangle { x: parent.width-1; height: parent.height; width: 1; color: "#25262c" }
-        Image { x: app.narrow?20:24; y: 24; width: 36; height: 36; source: "Mark.svg"; sourceSize: Qt.size(96,96) }
-        Label { x: 70; y: 22; height: 38; text: "Grove"; font.pixelSize: 24; font.bold: true; font.letterSpacing: -1; visible: !app.narrow }
+        Image { x: app.smallRail?20:24; y: 24; width: 36; height: 36; source: "Mark.svg"; sourceSize: Qt.size(96,96) }
+        Label { x: 70; y: 22; height: 38; text: "Grove"; font.pixelSize: 24; font.bold: true; font.letterSpacing: -1; visible: !app.smallRail }
         Column {
-            y: 100; spacing: 5
+            y: app.dense?72:88; spacing: 4
             Nav { name:"Home"; page:"home"; symbol:"home" }
             Nav { name:"Library"; page:"library"; symbol:"library" }
             Nav { name:"Discover"; page:"discover"; symbol:"compass" }
-            Nav { name:"New instance"; page:"create"; symbol:"plus" }
+            Nav { visible:!app.prefs.GroveHideCreate; name:"New instance"; page:"create"; symbol:"plus" }
+            Nav { name:"Downloads"; page:"downloads"; symbol:"download"
+                Rectangle { visible:app.pending>0; anchors.right:parent.right; anchors.rightMargin:4; y:3; width:21; height:21; radius:11; color:app.accent
+                    Label { anchors.centerIn:parent; text:String(app.pending); font.pixelSize:11; font.bold:true; color:"#101115" }
+                }
+            }
         }
         Column {
             anchors.bottom: parent.bottom; anchors.bottomMargin: 14; spacing: 6
-            Nav { name:"Tools"; page:"tools"; symbol:"more" }
-            Nav { name:"Settings"; page:"settings"; symbol:"sliders" }
+            Nav { visible:!app.prefs.GroveHideTools; name:"Tools"; page:"tools"; symbol:"more" }
+            Nav { name:"Settings"; page:"settings"; symbol:"sliders"
+                Rectangle { visible:app.updateReady; anchors.right:parent.right; y:8; width:7; height:7; radius:4; color:app.accent }
+            }
             Rectangle { x: 16; width: rail.width-32; height: 1; color: "#31323a" }
             Hit {
                 x: 12; width: rail.width-24; height: 55; caption: app.accountName||"Sign in"
@@ -271,7 +319,7 @@ Rectangle {
                     Label { anchors.centerIn: parent; text: app.accountName.slice(0,1).toUpperCase(); font.bold: true }
                 }
                 Column {
-                    visible: !app.narrow; x: 54; y: 8
+                    visible: !app.smallRail; x: 54; y: 8
                     Label { width: 110; text: app.accountName||"Sign in"; font.weight: Font.DemiBold }
                     Label { text: "Minecraft account"; font.pixelSize: 12; color: app.muted }
                 }
@@ -279,11 +327,11 @@ Rectangle {
         }
     }
     Item {
-        id: main
-        x: rail.width+app.gap; width: app.width-x-app.gap; height: parent.height
+        id: main; y:app.topInset
+        x: rail.width+app.gap; width: app.width-x-app.gap; height: parent.height-y
         Label {
-            y: 20; height: 43; font.pixelSize: 27; font.bold: true; font.letterSpacing: -0.6
-            text: ({home:"Home",library:"Library",discover:"Discover modpacks",instance:"Instance",settings:"Settings",create:"New instance",tools:"Tools",accounts:"Accounts",options:"Instance actions",sources:"Pack sources",importer:"Import"})[app.route]||""
+            id:heading; y: 20; height: 43; font.pixelSize: 27; font.bold: true; font.letterSpacing: -0.6
+            text: ({home:"Home",library:"Library",discover:"Discover",downloads:"Downloads",instance:"Instance",settings:"Settings",create:"New instance",tools:"Tools",accounts:"Profile",options:"Instance actions",sources:"Pack sources",importer:"Import"})[app.route]||""
         }
         Button {
             y: 23; anchors.right: parent.right
@@ -302,9 +350,9 @@ Rectangle {
         Loader {
             id: body
             onLoaded: reveal.restart()
-            NumberAnimation { id:reveal; target:body; property:"opacity"; from:0.4; to:1; duration:160; easing.type:Easing.OutQuad }
+            NumberAnimation { id:reveal; target:body; property:"opacity"; from:0.4; to:1; duration:app.reduced?0:160; easing.type:Easing.OutQuad }
             y: 82; height: parent.height-y-16; width: parent.width
-            sourceComponent: ({home:homePage,library:libraryPage,create:createPage,tools:toolsPage,options:toolsPage,accounts:accountsPage,sources:sourcesPage,importer:importPage,discover:discoverPage,instance:instancePage,settings:settingsPage})[app.route] || homePage
+            sourceComponent: ({home:homePage,library:libraryPage,create:createPage,tools:toolsPage,options:toolsPage,accounts:accountsPage,sources:sourcesPage,importer:importPage,discover:discoverPage,downloads:downloadsPage,instance:instancePage,settings:settingsPage})[app.route] || homePage
         }
     }
     component Banner: Rectangle {
@@ -321,7 +369,7 @@ Rectangle {
             source: banner.card?(banner.card.cover||""):(app.items.length?"":"valley.jpg")
             asynchronous:true
             opacity:status===Image.Ready?1:0
-            Behavior on opacity { NumberAnimation { duration:200 } }
+            Behavior on opacity { NumberAnimation { duration:app.reduced?0:200 } }
             fillMode: logo?Image.PreserveAspectFit:Image.PreserveAspectCrop
             clip: true
         }
@@ -370,7 +418,7 @@ Rectangle {
         clip: true; boundsBehavior: Flickable.StopAtBounds
         cellWidth: width/(tiles?Math.max(2,Math.floor(width/212)):1)
         readonly property bool gallery:tiles && app.shown.some(x=>!!x.cover)
-        cellHeight: gallery?200:tiles?145:84
+        cellHeight: gallery?200:tiles?145:app.dense?68:84
         delegate: Item {
             id: game
             required property var modelData
@@ -390,7 +438,7 @@ Rectangle {
                 }
             }
             Row {
-                x: parent.width-width-(games.tiles?20:9); y: games.tiles?14:19; spacing: 5
+                x: parent.width-width-(games.tiles?20:9); y: games.tiles?14:app.dense?11:19; spacing: 5
                 Rectangle {
                     width: buttons.width; height: 40; color: "#1a1c22"; radius: 10
                     Row {
@@ -412,6 +460,7 @@ Rectangle {
                 id: headline
                 y: cover.height+22; text: home.latest?"Recently added or played":"Quick start"; font.pixelSize: 19; font.weight: Font.DemiBold
             }
+            Button { anchors.right:parent.right; y:headline.y-5; label:"Import from Prism"; symbol:"folder"; flat:true; visible:!home.latest; onClicked:app.command("migrate","") }
             Button { anchors.right: parent.right; y: headline.y-5; label:"View library"; symbol:"library"; flat:true; visible: !!home.latest; onClicked:app.go("library") }
             Games { y: headline.y+41; width: parent.width; height: parent.height-y; model: app.recent; visible: !!home.latest }
             Row {
@@ -580,6 +629,21 @@ Rectangle {
             clip:true; contentHeight:accountColumn.height+10; boundsBehavior:Flickable.StopAtBounds
             Column {
                 id:accountColumn; width:accounts.width; spacing:12
+                Rectangle {
+                    width:parent.width; height:116; color:"#1a1e24"; radius:14
+                    Column {
+                        x:20; y:15; spacing:5; width:parent.width-224
+                        Label { text:app.accountName||"Minecraft"; font.pixelSize:21; font.bold:true; width:parent.width }
+                        Label { text:"Library   /   "+app.items.length+" instances   ·   "+(app.items.reduce((n,x)=>n+(x.played?Number(x.seconds||0):0),0)/3600).toFixed(1)+" h tracked"; color:app.accent; width:parent.width }
+                        Label { text:"Recent   /   "+app.recent.filter(x=>x.date).slice(0,3).map(x=>x.name).join("   ·   "); visible:app.recent.some(x=>!!x.date); width:parent.width; color:app.muted }
+                    }
+                    Button {
+                        anchors.right:parent.right; anchors.rightMargin:15; anchors.verticalCenter:parent.verticalCenter
+                        readonly property var player:app.profiles.find(x=>x.current&&x.online)
+                        label:"3D skin & capes"; symbol:"user"; primary:true; enabled:!!player&&!player.busy
+                        onClicked:app.command("account.skins",player.key)
+                    }
+                }
                 Row {
                     spacing:8
                     Button { label:"Add Microsoft"; symbol:"plus"; primary:true; enabled:app.supportsMS; onClicked:app.command("signIn","") }
@@ -700,17 +764,116 @@ Rectangle {
     Component {
         id: discoverPage
         Item {
-            function focusSearch(){ term.focusInput() }
-            Field { id:term; width:parent.width-100; hint:"Search Modrinth modpacks"; onAccepted:app.searchPacks(value) }
-            Button { anchors.right:parent.right; height:43; width:90; label:"Search"; primary:true; onClicked:app.searchPacks(term.value) }
-            Label { y:58; text:app.searching?"Searching Modrinth…":app.searchError?"Modrinth is unavailable. Try again or use Other sources.":app.packs.length?"Modrinth   /   Most downloaded":"No packs found"; color:app.muted }
+            id:catalog
+            property var project:null
+            property int slide:0
+            readonly property var current:app.items.find(x=>x.key===app.target)||null
+            function focusSearch(){ project=null; term.focusInput() }
+            function refresh(){ targets.visible=false; project=null; app.searchPacks(term.value) }
+            Row {
+                id:types; spacing:4
+                Repeater {
+                    model:[["Modpacks","modpack"],["Mods","mod"],["Shaders","shader"],["Resource packs","resourcepack"]]
+                    Button {
+                        required property var modelData
+                        label:modelData[0]; flat:true; selected:app.category===modelData[1]
+                        onClicked:{ app.category=modelData[1]; if(!app.target&&app.active) app.target=app.active.key; catalog.refresh() }
+                    }
+                }
+            }
+            Button {
+                anchors.right:parent.right; label:app.curse?"CurseForge":"Modrinth"; symbol:"down"
+                onClicked:if(app.supportsCF){app.curse=!app.curse;catalog.refresh()}else app.notice="CurseForge needs an API key in Advanced settings."
+            }
+            Field { id:term; y:50; width:parent.width-102; hint:"Search "+(app.curse?"CurseForge":"Modrinth"); value:app.catalogTerm; onAccepted:catalog.refresh() }
+            Button { y:50; anchors.right:parent.right; height:43; width:92; label:"Search"; primary:true; onClicked:catalog.refresh() }
+            Rectangle {
+                id:destinationBar; y:103; width:parent.width; height:44; radius:10; color:"#1b1e24"; visible:app.category!=="modpack"
+                Label { x:14; width:parent.width-166; height:44; text:catalog.current?"For   "+catalog.current.name+"   /   "+catalog.current.version:"Select an instance to check compatibility" }
+                Button { anchors.right:parent.right; anchors.rightMargin:4; y:3; label:app.items.length?"Change instance":"Create instance"; onClicked:if(app.items.length) targets.visible=!targets.visible; else app.go("create") }
+            }
+            Rectangle {
+                id:targets; visible:false; z:5; y:149; width:parent.width; height:Math.min(205,parent.height-y,targetList.contentHeight+12)
+                color:"#23262e"; border.color:"#3a3d45"; radius:12
+                ListView {
+                    id:targetList; anchors.fill:parent; anchors.margins:6; clip:true; model:app.items
+                    delegate:Button {
+                        required property var modelData
+                        label:modelData.name.slice(0,42)+"   ·   "+modelData.version; flat:true; alignStart:true; width:targetList.width
+                        onClicked:{app.target=modelData.key;targets.visible=false;catalog.refresh()}
+                    }
+                }
+            }
+            Item {
+                id:shelf; y:destinationBar.visible?159:108; width:parent.width; height:parent.height-y
+                Label { visible:!results.count && !catalog.project; anchors.centerIn:parent; color:app.muted; text:app.searching?"Searching…":app.searchError?"Provider unavailable. Try again or switch providers.":"No matching projects" }
+                Rectangle {
+                    visible:app.searching; width:parent.width; height:3; radius:2; color:"#2d3337"
+                    Rectangle { width:app.prefs.GroveMotionOff?parent.width:parent.width*0.28; height:3; radius:2; color:app.accent
+                        NumberAnimation on x { running:app.searching&&!app.prefs.GroveMotionOff; from:0; to:shelf.width*0.72; duration:950; loops:Animation.Infinite }
+                    }
+                }
+                ListView {
+                    id:results; anchors.fill:parent; spacing:8; clip:true; visible:!catalog.project
+                    model:app.packs
+                    delegate:Tile {
+                        required property var modelData
+                        title:modelData.title+(modelData.author?"   ·   "+modelData.author:""); sub:modelData.description||""; art:modelData.icon_url||""; symbol:"box"; width:results.width
+                        onClicked:{catalog.slide=0; catalog.project=modelData}
+                    }
+                }
+                Flickable {
+                    id:projectDetails; visible:!!catalog.project; anchors.fill:parent; clip:true; contentHeight:projectInfo.height+12
+                    readonly property var dataRow:catalog.project||({})
+                    readonly property var shots:dataRow.shots||[]
+                    Column {
+                        id:projectInfo; width:projectDetails.width; spacing:12
+                        Row {
+                            width:parent.width
+                            Button { id:backToResults; symbol:"back"; label:"Results"; flat:true; onClicked:catalog.project=null }
+                            Item { width:parent.width-installBtn.width-backToResults.width; height:1 }
+                            Button { id:installBtn; label:app.category==="modpack"?"Create instance":"Install"; primary:true; symbol:"download"; enabled:app.category==="modpack"||!!catalog.current; onClicked:app.command("install",projectDetails.dataRow.project_id) }
+                        }
+                        Label { text:projectDetails.dataRow.title||""; width:parent.width; font.pixelSize:24; font.bold:true }
+                        Label { text:[projectDetails.dataRow.author,projectDetails.dataRow.count?projectDetails.dataRow.count+" downloads":""].filter(Boolean).join("   /   "); width:parent.width; color:app.accent }
+                        Label { text:projectDetails.dataRow.description||""; width:parent.width; wrapMode:Text.Wrap; elide:Text.ElideNone }
+                        Image { visible:projectDetails.shots.length>0; source:projectDetails.shots[catalog.slide]||""; width:parent.width; height:230; fillMode:Image.PreserveAspectFit; asynchronous:true; sourceSize.width:1280 }
+                        Row {
+                            visible:projectDetails.shots.length>1; spacing:6
+                            Repeater { model:projectDetails.shots.length
+                                Button { required property int index; label:String(index+1); selected:catalog.slide===index; onClicked:catalog.slide=index }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Component {
+        id:downloadsPage
+        Item {
+            Label { text:app.pending?app.pending+" in queue":"Install history"; color:app.muted; height:34 }
+            Label { anchors.centerIn:parent; visible:!app.downloads.length; color:app.muted; text:"Mods, shaders and resource packs installed from Discover appear here." }
             ListView {
-                id: results; width:parent.width; y:92; height:parent.height-y; spacing:10; clip:true
-                model:app.packs
-                delegate: Tile {
-                    required property var modelData
-                    title:modelData.title; sub:modelData.description||""; art:modelData.icon_url||""; symbol:"box"; width:results.width
-                    onClicked:app.command("pack",modelData.project_id)
+                id:transfers; y:46; height:parent.height-y; width:parent.width; clip:true; spacing:8; model:app.downloads
+                delegate:Rectangle {
+                    id:transfer; required property var modelData
+                    width:transfers.width; height:86; radius:12; color:"#1b1d23"
+                    property string phase:modelData.state
+                    function control(action) { app.command("transfer",action+"/"+modelData.number) }
+                    Column {
+                        x:16; y:12; spacing:5; width:transfer.width-actions.width-44
+                        Label { width:parent.width; text:transfer.modelData.name; font.weight:Font.DemiBold }
+                        Label { width:parent.width; font.pixelSize:12; text:transfer.phase+"   "+transfer.modelData.detail; color:transfer.phase==="Failed"?"#ffad93":app.muted }
+                    }
+                    Rectangle { x:16; y:66; width:parent.width-32; height:4; radius:2; color:"#30343d"
+                        Rectangle { width:parent.width*transfer.modelData.ratio; height:4; radius:2; color:app.accent; Behavior on width { NumberAnimation { duration:app.reduced?0:180 } } }
+                    }
+                    Row {
+                        id:actions; anchors.right:parent.right; anchors.rightMargin:14; y:14; spacing:6
+                        Button { visible:["Queued","Downloading","Paused"].includes(transfer.phase); label:transfer.phase==="Paused"?"Resume":"Pause"; onClicked:transfer.control(transfer.phase==="Paused"?"resume":"pause") }
+                        Button { visible:!!transfer.modelData.number; label:["Failed","Cancelled"].includes(transfer.phase)?"Retry":"Cancel"; onClicked:transfer.control(label==="Retry"?"retry":"cancel") }
+                    }
                 }
             }
         }
@@ -742,7 +905,7 @@ Rectangle {
                 id:sectionLoader; y:54; width:parent.width; height:parent.height-y
                 sourceComponent:detail.overview?summaryPage:detail.memory?memoryPage:detail.consoleTab?logPage:filesPage
                 onLoaded:fade.restart()
-                NumberAnimation { id:fade; target:sectionLoader; property:"opacity"; from:0.5; to:1; duration:125 }
+                NumberAnimation { id:fade; target:sectionLoader; property:"opacity"; from:0.5; to:1; duration:app.reduced?0:125 }
             }
             Component {
                 id:summaryPage
@@ -755,6 +918,7 @@ Rectangle {
                             width:parent.width; spacing:6
                             Button { symbol:"folder"; label:"Folder"; onClicked:detail.action("folder") }
                             Button { symbol:"star"; label:detail.card.pinned?"Unpin":"Pin"; onClicked:detail.action("pin") }
+                            Button { label:"Update pack"; visible:!!detail.card.managed; enabled:detail.editable; onClicked:detail.action("managed") }
                             Button { label:"Rename"; enabled:detail.editable; onClicked:detail.action("rename") }
                             Button { label:"Change icon"; onClicked:detail.action("icon") }
                             Button { visible:!!detail.card.cover; label:"Change artwork"; symbol:"picture"; onClicked:detail.action("art") }
@@ -784,8 +948,8 @@ Rectangle {
                     Label { width:parent.width-actions.width-12; height:38; text:(detail.card.name||"")+"   ·   "+files.filtered.length; font.pixelSize:18; font.bold:true }
                     Row {
                         id:actions; anchors.right:parent.right; spacing:6
-                        Button { label:"Updates"; visible:!detail.saves; enabled:detail.editable; onClicked:detail.action("updates") }
-                        Button { label:"Download"; primary:true; visible:!detail.saves; enabled:detail.editable; onClicked:detail.action("download") }
+                        Button { label:"Update all"; visible:!detail.saves; enabled:detail.editable; onClicked:detail.action("updates") }
+                        Button { label:"Download"; primary:true; visible:!detail.saves; enabled:detail.editable; onClicked:{app.target=detail.card.key;app.category=app.editorTab==="mods"?"mod":app.editorTab==="shaderpacks"?"shader":"resourcepack";app.catalogTerm="";app.go("discover")} }
                         Button { label:"Advanced"; enabled:detail.editable; onClicked:detail.action(app.editorTab) }
                     }
                     Field { id:filterText; y:52; width:parent.width; hint:detail.saves?"Search worlds":"Search by name, version or filename" }
@@ -794,12 +958,13 @@ Rectangle {
                         model:files.filtered; boundsBehavior:Flickable.StopAtBounds
                         delegate: Rectangle {
                             id:entry; required property var modelData
-                            width:fileList.width; height:65; color:"#1a1c22"; radius:10
+                            width:fileList.width; height:modelData.warning?87:65; color:"#1a1c22"; radius:10
                             Glyph { x:19; anchors.verticalCenter:parent.verticalCenter; glyph:detail.saves?"world":"layers"; visible:!entry.modelData.icon; ink:app.accent }
                             Image { x:12; y:15; width:35; height:35; source:entry.modelData.icon||""; fillMode:Image.PreserveAspectFit; cache:false }
                             Column {
                                 x:60; width:parent.width-195; anchors.verticalCenter:parent.verticalCenter; spacing:3
                                 Label { text:entry.modelData.name||entry.modelData.key; width:parent.width; font.weight:Font.DemiBold }
+                                Label { text:entry.modelData.warning||""; visible:!!text; width:parent.width; color:"#ffbf89"; font.pixelSize:12 }
                                 Label { text:entry.modelData.info.trim()||entry.modelData.key; width:parent.width; color:app.muted; font.pixelSize:12 }
                             }
                             Button {
@@ -850,14 +1015,16 @@ Rectangle {
             Component {
                 id:logPage
                 Item {
-                    Label { text:detail.card.name||""; width:parent.width-280; height:38; font.pixelSize:18; font.bold:true }
+                    Label { text:detail.card.name||""; width:parent.width-345; height:38; font.pixelSize:18; font.bold:true }
                     Row {
                         anchors.right:parent.right; spacing:8
                         Button { id:follow; label:"Follow"; selected:true; onClicked:{selected=!selected;if(selected) lines.positionViewAtEnd()} }
+                        Button { label:"Analyze"; onClicked:detail.action("diagnose") }
                         Button { label:"Full console"; onClicked:detail.action("console") }
                     }
+                    Label { id:hintLine; y:48; width:parent.width; wrapMode:Text.Wrap; elide:Text.ElideNone; color:"#ffbf89"; text:app.diagnosis }
                     ListView {
-                        id:lines; y:52; width:parent.width; height:parent.height-y; clip:true; model:app.liveLog
+                        id:lines; y:hintLine.y+hintLine.height+10; width:parent.width; height:parent.height-y; clip:true; model:app.liveLog
                         onCountChanged:if(follow.selected) positionViewAtEnd()
                         delegate:Text {
                             required property string display
@@ -877,8 +1044,35 @@ Rectangle {
             Column {
                 id:options; spacing:10; width:settings.width
                 Tile { title:app.accountName||"Sign in"; sub:"Manage Minecraft accounts"; width:parent.width; symbol:"user"; onClicked:app.go("accounts") }
+                Label { text:"Appearance"; font.pixelSize:18; font.bold:true }
+                Row {
+                    spacing:10
+                    Repeater {
+                        model:["#bbf57d","#82dbcb","#89beff","#ffba81","#ef9fb3","#c0b4ff","#e4ebef"]
+                        Hit {
+                            required property string modelData
+                            width:40; height:40; caption:"Accent "+modelData; onClicked:app.command("accent",modelData)
+                            Rectangle { anchors.fill:parent; radius:20; color:parent.modelData; border.width:app.accent.toString()===parent.modelData?3:0; border.color:"white" }
+                        }
+                    }
+                }
+                Flow {
+                    width:parent.width; spacing:6
+                    Button { symbol:"picture"; label:app.wallpaper?"Replace background":"Choose background"; onClicked:app.command("wall","") }
+                    Button { label:"Clear"; visible:!!app.wallpaper; onClicked:app.command("clearWall","") }
+                    Button { label:"Blur   "+(app.prefs.GroveBlur||0); onClicked:app.command("blur",String(({0:4,4:12,12:24,24:40,40:0})[app.prefs.GroveBlur]||0)) }
+                    Button { label:"Darkness   "+(app.prefs.GroveDim||0)+"%"; onClicked:app.command("dim",String(((app.prefs.GroveDim||0)+15)%105)) }
+                }
+                Label { text:"Launcher"; font.pixelSize:18; font.bold:true }
+                Row {
+                    spacing:6
+                    Button { label:"Import from Prism"; symbol:"folder"; onClicked:app.command("migrate","") }
+                    Button { label:"View backups"; onClicked:app.command("backups","") }
+                    Button { label:app.updateReady?"View update":"Check for updates"; onClicked:app.command(app.updateReady?"openBuild":"checkBuild","") }
+                }
+                Label { text:app.updateText; color:app.muted; visible:!!text; width:parent.width }
                 Repeater {
-                    model:[["LaunchMaximized","Start Minecraft maximized"],["ShowConsole","Open console on launch"],["ShowConsoleOnError","Show console on error"],["ShowGameTime","Display playtime"],["EditInstanceOnDoubleClick","Edit on double-click in Classic"]]
+                    model:[["GroveCompact","Compact spacing"],["GroveMotionOff","Reduce motion"],["GroveRail","Icons-only sidebar"],["GroveHideCreate","Hide New instance shortcut"],["GroveHideTools","Hide Tools shortcut"],["GroveAutoCheck","Check for Grove updates on startup"],["GroveBackups","Back up instances before Modrinth and CurseForge pack updates"],["LaunchMaximized","Start Minecraft maximized"],["ShowConsole","Open console on launch"],["ShowConsoleOnError","Show console on error"],["ShowGameTime","Display playtime"],["EditInstanceOnDoubleClick","Edit on double-click in Classic"]]
                     Hit {
                         id: setting
                         required property var modelData
@@ -888,7 +1082,7 @@ Rectangle {
                         Label { x:18; height:parent.height; text:setting.modelData[1] }
                         Rectangle {
                             x:parent.width-64; y:16; width:44; height:24; radius:12; color:setting.checked?app.accent:"#42454f"
-                            Rectangle { x:setting.checked?23:3; y:3; width:18; height:18; radius:9; color:setting.checked?"#172318":"#d8d9df"; Behavior on x { NumberAnimation { duration:120 } } }
+                            Rectangle { x:setting.checked?23:3; y:3; width:18; height:18; radius:9; color:setting.checked?"#172318":"#d8d9df"; Behavior on x { NumberAnimation { duration:app.reduced?0:120 } } }
                         }
                     }
                 }

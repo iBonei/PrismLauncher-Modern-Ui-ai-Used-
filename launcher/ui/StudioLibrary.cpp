@@ -58,6 +58,15 @@
 #include <QScopedValueRollback>
 #include <QStatusBar>
 #include <QUrlQuery>
+#include <QMessageBox>
+#include <QStandardPaths>
+#include "grove/Desktop.h"
+#include "grove/Storage.h"
+#include "grove/Discover.h"
+#include "grove/Transfers.h"
+#include "ui/dialogs/ResourceDownloadDialog.h"
+#include "ui/dialogs/ResourceUpdateDialog.h"
+#include "ui/pages/modplatform/ResourcePage.h"
 namespace {
 // Read cached components only. Painting a row must never reload a pack.
 MinecraftInstance* instanceAt(const QModelIndex& index)
@@ -140,7 +149,9 @@ class GroveView final : public QQuickWidget {
         return out;
     }
 
-    int request = 0;
+    Grove::Discovery discovery;
+    Grove::Desktop desktop;
+    Grove::Transfers transfers;
     bool busy = false;
 
     void dragEnterEvent(QDragEnterEvent* e) override
@@ -174,7 +185,8 @@ class GroveIcons final : public QQuickImageProvider {
         return pix;
     }
 };
-const QStringList preferences = { "LaunchMaximized", "ShowConsole", "ShowConsoleOnError", "EditInstanceOnDoubleClick", "ShowGameTime" };
+const QStringList preferences = { "GroveRail", "GroveCompact", "GroveMotionOff", "GroveHideCreate", "GroveHideTools",
+    "GroveBackups", "GroveAutoCheck", "LaunchMaximized", "ShowConsole", "ShowConsoleOnError", "EditInstanceOnDoubleClick", "ShowGameTime" };
 }  // namespace
 
 void MainWindow::setupStudio()
@@ -192,6 +204,8 @@ void MainWindow::setupStudio()
         quick->deleteLater();
         return;
     }
+    quick->desktop.initialize(quick,quick->rootObject());
+    quick->transfers.initialize(quick->rootObject());
     studio = quick;
     studio->hide();
     studio->setAcceptDrops(true);
@@ -250,6 +264,11 @@ void MainWindow::setupStudio()
         ui->newsToolBar->toggleViewAction()->setVisible(!enabled);
         ui->actionToggleStatusBar->setVisible(!enabled);
         ui->actionLockToolbars->setVisible(!enabled);
+#ifdef Q_OS_WIN
+        bool restoreVisible = isVisible();
+        setWindowFlag(Qt::FramelessWindowHint, enabled);
+        if (restoreVisible) show();
+#endif
         windows->active = enabled;
         studioActive = enabled;
         APPLICATION->settings()->set("StudioLibrary", enabled);
@@ -300,7 +319,7 @@ void MainWindow::syncGrove()
                                : QString();
         const bool local = QFileInfo::exists(quick->artwork.custom(inst));
         items.append(QVariantMap{ { "key", inst->id() }, { "cover", quick->artwork.cover(inst, local) },
-                                  { "customArt", local }, { "memory", inst->settings()->get("MaxMemAlloc") },
+                                  { "customArt", local }, { "managed",inst->isManagedPack() }, { "memory", inst->settings()->get("MaxMemAlloc") },
                                   { "minimum", inst->settings()->get("MinMemAlloc") },
                                   { "overrideRam", inst->settings()->get("OverrideMemory").toBool() }, { "name", inst->name() }, { "version", runtimeLabel(inst) },
                                   { "icon", "image://grove/" + QString::fromLatin1(QUrl::toPercentEncoding(inst->iconKey())) },
@@ -337,6 +356,8 @@ void MainWindow::syncGrove()
     QVariantMap prefs;
     for (const auto& key : preferences)
         prefs.insert(key, APPLICATION->settings()->get(key).toBool());
+    for (const auto& key : {"GroveAccent","GroveDim","GroveBlur"})
+        prefs.insert(key, APPLICATION->settings()->get(key));
     root->setProperty("prefs", prefs);
 }
 
@@ -347,6 +368,60 @@ void MainWindow::groveCommand(QString verb, QString arg)
         return;
     QScopedValueRollback<bool> guard(quick->busy, true);
     auto* root = quick->rootObject();
+    if (verb=="window") {
+        if (arg=="min") showMinimized();
+        if (arg=="max") isMaximized()?showNormal():showMaximized();
+        if (arg=="close") QTimer::singleShot(0,this,[this]{close();});
+        return;
+    }
+    if (verb=="transfer") {
+        quick->transfers.control(arg.section('/',0,0), arg.section('/',1,1).toInt());
+        return;
+    }
+    if (verb=="checkBuild") { quick->desktop.check(); return; }
+    if (verb=="openBuild") { quick->desktop.openUpdate(); return; }
+    if (verb=="wall" || verb=="clearWall") {
+        auto path = verb=="wall" ? QFileDialog::getOpenFileName(this,tr("Choose background"),{},tr("Images (*.jpg *.jpeg *.png *.webp)")) : QString();
+        if (verb=="clearWall" || !path.isEmpty()) quick->desktop.setBackground(path);
+        return;
+    }
+    if (verb=="accent" || verb=="dim" || verb=="blur") {
+        if (verb=="accent" && QColor(arg).isValid()) APPLICATION->settings()->set("GroveAccent",arg);
+        else if (verb=="dim") APPLICATION->settings()->set("GroveDim",qBound(0,arg.toInt(),100));
+        else if (verb=="blur") {
+            APPLICATION->settings()->set("GroveBlur",qBound(0,arg.toInt(),48));
+            quick->desktop.background();
+        }
+        syncGrove();
+        return;
+    }
+    if (verb=="backups") {
+        QDir folder(QDir(APPLICATION->dataRoot()).filePath("grove/backups"));
+        folder.mkpath(".");
+        QDesktopServices::openUrl(QUrl::fromLocalFile(folder.absolutePath()));
+        return;
+    }
+    if (verb=="migrate") {
+        auto from = QFileDialog::getExistingDirectory(this, tr("Select your old instances folder or an individual instance"),
+            QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)+"/PrismLauncher/instances");
+        if (from.isEmpty()) return;
+        QDir source(from), dest(APPLICATION->settings()->get("InstanceDir").toString());
+        QFileInfoList entries;
+        if (source.exists("instance.cfg")) entries.append(QFileInfo(from));
+        else for (const auto& f : source.entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot|QDir::NoSymLinks))
+            if (QFileInfo::exists(f.filePath()+"/instance.cfg")) entries.append(f);
+        if (entries.isEmpty()) { root->setProperty("notice",tr("No Prism instances here. Choose the instances folder.")); return; }
+        if (QMessageBox::question(this,tr("Copy instances"),tr("Copy %1 instance(s) to %2? Close Minecraft first. Existing folders are skipped. Only import trusted instances, which may include launch commands.").arg(entries.size()).arg(dest.absolutePath()))!=QMessageBox::Yes) return;
+        int copied=0, skipped=0;
+        for (const auto& entry : entries) {
+            if (dest.exists(entry.fileName())) { ++skipped; continue; }
+            if (Grove::copyWithProgress(entry.absoluteFilePath(),dest.absoluteFilePath(entry.fileName()),tr("Copying %1…").arg(entry.fileName()))) ++copied;
+        }
+        refreshInstances();
+        root->setProperty("route","library");
+        root->setProperty("notice",tr("%1 copied   ·   %2 skipped   ·   %3 failed").arg(copied).arg(skipped).arg(entries.size()-copied-skipped));
+        return;
+    }
     if (verb == "editor") {
         syncGrove();
         return;
@@ -475,38 +550,50 @@ void MainWindow::groveCommand(QString verb, QString arg)
         task->setIcon("default");
         instanceFromInstanceTask(task);
     } else if (verb == "search") {
-        const int sequence = ++quick->request;
-        QUrl url(BuildConfig.MODRINTH_PROD_URL + "/search");
-        QUrlQuery query;
-        query.addQueryItem("limit", "24");
-        query.addQueryItem("index", "downloads");
-        query.addQueryItem("facets", R"([["project_type:modpack"]])");
-        query.addQueryItem("query", QString::fromLatin1(QUrl::toPercentEncoding(arg.trimmed().left(90))));
-        url.setQuery(query);
-        QNetworkRequest request(url);
-        request.setTransferTimeout(15000);
-        request.setRawHeader("User-Agent", APPLICATION->getUserAgent().toUtf8());
-        auto* reply = APPLICATION->network()->get(request);
-        connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
-        connect(reply, &QNetworkReply::finished, quick, [reply, sequence, root, quick] {
-            if (sequence != quick->request)
-                return;
-            auto result = QJsonDocument::fromJson(reply->readAll()).object();
-            QVariantList packs;
-            for (const auto& hit : result.value("hits").toArray()) {
-                auto pack = hit.toObject();
-                QUrl image(pack.value("icon_url").toString());
-                if (image.scheme() != "https" || image.host() != "cdn.modrinth.com")
-                    pack.remove("icon_url");
-                packs.append(pack.toVariantMap());
-            }
-            root->setProperty("packs", packs);
-            root->setProperty("searchError", reply->error() != QNetworkReply::NoError || !result.contains("hits"));
-            root->setProperty("searching", false);
-        });
+        auto* target = APPLICATION->instances()->getInstanceById(root->property("target").toString());
+        quick->discovery.search(root,arg,target);
         return;
-    } else if (verb == "pack") {
-        addInstance("modrinth://modpack/" + arg, { { "pack_id", arg } });
+    } else if (verb == "install") {
+        auto& catalog = quick->discovery;
+        QVariantMap project;
+        for (const auto& item : catalog.results)
+            if (item.toMap().value("project_id").toString()==arg) project = item.toMap();
+        if (project.isEmpty()) return;
+        if (catalog.type == "modpack") {
+            if (!catalog.curse)
+                addInstance("modrinth://modpack/" + arg, { { "pack_id", arg } });
+            else {
+                auto file = project.value("file").toString();
+                if (file.toLongLong()<=0) { root->setProperty("notice",tr("No installable file available.")); return; }
+                addInstance("curseforge://install?addonId="+arg+"&fileId="+file,{{"pack_id",arg},{"pack_version_id",file}});
+            }
+        } else {
+            auto* target = APPLICATION->instances()->getInstanceById(catalog.target);
+            if (!target || !target->canEdit() || target->isRunning()) {
+                root->setProperty("notice",tr("Select an instance with the game closed."));
+                return;
+            }
+            using Dialog = ResourceDownload::ResourceDownloadDialog;
+            if (catalog.type=="mod" && (!target->getPackProfile() || target->getPackProfile()->getModLoadersList().isEmpty())) {
+                root->setProperty("notice",tr("Install a mod loader in Versions first."));
+                return;
+            }
+            std::unique_ptr<Dialog> dlg(catalog.type=="mod" ? Dialog::createMod(this,target->loaderModList(),target,true)
+                : catalog.type=="shader" ? Dialog::createShaderPack(this,target->shaderPackList(),target,true)
+                : Dialog::createResourcePack(this,target->resourcePackList(),target,true));
+            QString provider = catalog.curse?"curseforge":"modrinth";
+            if (dlg->getPages().isEmpty()) { root->setProperty("notice",tr("Unsupported mod loader.")); return; }
+            dlg->selectPage(provider);
+            auto* page = dlg->selectedPage();
+            if (!page || page->id()!=provider) { root->setProperty("notice",tr("Provider unavailable for this instance.")); return; }
+            page->groveInstall = true;
+            page->groveProject = arg;
+            page->openProject(arg);
+            if (runGrovePanel(*dlg,tr("Install %1 into %2").arg(project.value("title").toString(),target->name()))) {
+                for (const auto& task : dlg->getTasks()) quick->transfers.add(task);
+                root->setProperty("route","downloads");
+            }
+        }
     } else if (verb == "source") {
         addInstance({}, { { "groveSource", arg } });
     } else if (verb == "pref" && preferences.contains(arg)) {
@@ -628,16 +715,25 @@ void MainWindow::groveCommand(QString verb, QString arg)
                 }
                 break;
             }
-        } else if (editing && editor.resources && (verb == "download" || verb == "updates")) {
-            auto* window = APPLICATION->showInstanceWindow(inst, tab);
-            auto* page = window ? window->selectedPage() : nullptr;
-            if (page && page->id() == tab) {
-                bool update = verb == "updates";
-                const char* method = tab == "mods" ? (update ? "updateMods" : "downloadMods")
-                                   : tab == "resourcepacks" ? (update ? "updateResourcePacks" : "downloadResourcePacks")
-                                                           : (update ? "updateShaderPacks" : "downloadShaderPack");
-                QMetaObject::invokeMethod(dynamic_cast<QObject*>(page), method, Qt::QueuedConnection);
+        } else if (editing && editor.resources && verb == "updates") {
+            auto* model = editor.resources.data();
+            auto candidates = model->allResources();
+            if (candidates.isEmpty() || APPLICATION->settings()->get("ModMetadataDisabled").toBool()) {
+                notify(tr("Updates require installed files and metadata enabled."));
+                return;
             }
+            ResourceUpdateDialog updates(this,inst,model,candidates,true,inst->getPackProfile()->getModLoadersList());
+            updates.checkCandidates();
+            if (updates.aborted()) return;
+            if (updates.noUpdates()) { notify(tr("No compatible updates found")); return; }
+            auto selected = updates.getTasks();
+            if (selected.isEmpty()) { notify(tr("No eligible updates")); return; }
+            for (const auto& task : selected) quick->transfers.add(task);
+            root->setProperty("route","downloads");
+        } else if (editing && verb=="managed" && inst->isManagedPack()) {
+            APPLICATION->showInstanceWindow(inst,"managed_pack");
+        } else if (verb=="diagnose") {
+            root->setProperty("diagnosis",Grove::diagnose(inst->gameRoot()));
         } else if (verb == "play" && inst->canLaunch())
             ui->actionLaunchInstance->trigger();
         else if (verb == "activate")

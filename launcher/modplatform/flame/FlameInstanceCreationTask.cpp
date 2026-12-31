@@ -1,3 +1,4 @@
+#include "ui/grove/Storage.h"
 // SPDX-License-Identifier: GPL-3.0-only
 /*
  *  Prism Launcher - Minecraft Launcher
@@ -134,6 +135,11 @@ void FlameCreationTask::executeTask()
             emitAborted();
             return;
         }
+    }
+
+    if (!Grove::beforeUpdate(inst)) {
+        emitFailed(tr("Grove could not complete a backup. Close the game and check free space, links and folder permissions."));
+        return;
     }
 
     const QDir oldInstDir(inst->instanceRoot());
