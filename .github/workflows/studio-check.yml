@@ -41,6 +41,8 @@ jobs:
           name: Grove-UI-checks
           path: captures/
           retention-days: 7
+      - name: Render Grove Windows icon
+        run: ./packaging/windows/grove-icon.ps1
       - name: Configure
         run: cmake --preset default -DLauncher_BUILD_PLATFORM=studio -DENABLE_LTO=OFF
       - name: Compile
@@ -49,8 +51,25 @@ jobs:
         run: ctest --preset default --build-config Release --no-tests=error
       - name: Stage Windows binaries
         run: cmake --install build --config Release
-      - name: Verify portable ZIP
-        run: ./packaging/windows/build-release.ps1 -SkipBuild -PortableOnly
+      - name: Build Grove installer and portable ZIP
+        run: |
+          $env:GITHUB_RUN_NUMBER | Set-Content install/grove-build.txt
+          Copy-Item LICENSE install/LICENSE.txt
+          if (!(Test-Path "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe") -and !(Get-Command iscc -ErrorAction SilentlyContinue)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          ./packaging/windows/build-release.ps1 -SkipBuild
+          if (!(Test-Path "dist/Grove-Setup-12.0.0.exe")) { throw "Missing Grove installer" }
+          $check = Join-Path $env:RUNNER_TEMP "Grove-check"
+          $proc = Start-Process "dist/Grove-Setup-12.0.0.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$check`"" -Wait -PassThru
+          if ($proc.ExitCode -or !(Test-Path "$check/Grove.exe") -or (Test-Path "$check/portable.txt")) { throw "Unexpected installed layout" }
+      - name: Save Grove installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: Grove-Installer-x64
+          path: dist/Grove-Setup-12.0.0.exe
+          if-no-files-found: error
       - name: Prepare one-click portable download
         shell: pwsh
         run: |
@@ -68,11 +87,11 @@ jobs:
           ./Studio/GroveSmoke.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Remove-Item Studio/GroveSmoke.exe
-          Copy-Item LICENSE Studio/LICENSE.txt
+          Rename-Item Studio/prismlauncher.exe Grove.exe
           @"
           Grove for Prism 12.0.0 | Unofficial Windows test build
           This fork is independent of the Prism Launcher project and is not endorsed by it.
-          Extract the whole ZIP into a new folder, then open prismlauncher.exe.
+          Extract the whole ZIP into a new folder, then open Grove.exe.
           Keep portable.txt in place to store your data in this folder.
           Source and license information
           ${{ github.server_url }}/${{ github.repository }}/tree/${{ github.sha }}

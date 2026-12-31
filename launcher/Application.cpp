@@ -410,6 +410,10 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         }
 
         dataPath = foo.absolutePath();
+#ifdef Q_OS_WIN
+        // Keep the installed fork separate from existing Prism installations.
+        dataPath = QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)).filePath("Grove");
+#endif
         adjustedBy = "Persistent data path";
 
 #ifndef Q_OS_MACOS
@@ -829,6 +833,16 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         // Window state and geometry
         m_settings->registerSetting("MainWindowState", "");
         m_settings->registerSetting("StudioLibrary", true);
+        m_settings->registerSetting("GroveAccent", "#bbf57d");
+        m_settings->registerSetting("GroveDim", 75);
+        m_settings->registerSetting("GroveBlur", 12);
+        m_settings->registerSetting("GroveCompact", false);
+        m_settings->registerSetting("GroveRail", false);
+        m_settings->registerSetting("GroveMotionOff", false);
+        m_settings->registerSetting("GroveAutoCheck", true);
+        m_settings->registerSetting("GroveBackups", true);
+        m_settings->registerSetting("GroveHideTools", false);
+        m_settings->registerSetting("GroveHideCreate", false);
         m_settings->registerSetting("MainWindowGeometry", "");
 
         m_settings->registerSetting("ConsoleWindowState", "");

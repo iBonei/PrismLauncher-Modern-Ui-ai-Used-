@@ -2,25 +2,25 @@
   #define MyAppVersion "12.0.0"
 #endif
 
-#define MyAppName "Prism Modern UI"
+#define MyAppName "Grove"
 #define MyAppPublisher "iBonei"
-#define MyAppExeName "prismlauncher.exe"
+#define MyAppExeName "Grove.exe"
 #define MyAppURL "https://github.com/iBonei/PrismLauncher-Modern-Ui-ai-Used-"
 
 [Setup]
-AppId={{A0B34124-0B85-47E5-BE2E-6606DC70A44D}
+AppId={{836730DC-AE48-4630-A058-69F75311DBF5}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-DefaultDirName={localappdata}\Programs\PrismModernUI
+DefaultDirName={localappdata}\Programs\Grove
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 LicenseFile=..\..\LICENSE
 OutputDir=..\..\dist
-OutputBaseFilename=Prism-Modern-UI-Setup-{#MyAppVersion}
+OutputBaseFilename=Grove-Setup-{#MyAppVersion}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -29,10 +29,13 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\{#MyAppExeName}
 SetupLogging=yes
+SetupIconFile=..\..\program_info\prismlauncher.ico
+CloseApplications=yes
 UsePreviousTasks=no
 
 [Files]
-Source: "..\..\install\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\install\prismlauncher.exe"; DestDir: "{app}"; DestName: "Grove.exe"; Flags: ignoreversion
+Source: "..\..\install\*"; Excludes: "prismlauncher.exe,portable.txt"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

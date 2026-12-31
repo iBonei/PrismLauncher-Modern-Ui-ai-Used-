@@ -82,7 +82,7 @@ try {
     & $Iscc "/DMyAppVersion=$Version" $InstallerScript
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
 
-    $SetupPath = Join-Path $DistDir "Prism-Modern-UI-Setup-$Version.exe"
+    $SetupPath = Join-Path $DistDir "Grove-Setup-$Version.exe"
     Write-Host ""
     Write-Host "Release package complete." -ForegroundColor Green
     Write-Host "Installer:    $SetupPath"
